@@ -31,12 +31,15 @@ function measureElement(element: Element | null) {
   }
 }
 
+// Watch the array reference rather than its length: the store caps the list
+// at a fixed size, so once it is full every new message keeps the length
+// unchanged and a length-based watcher would never fire again.
 watch(
-  () => props.items.length,
-  async (length) => {
-    if (!props.autoScroll || length === 0) return;
+  () => props.items,
+  async (items) => {
+    if (!props.autoScroll || items.length === 0) return;
     await nextTick();
-    virtualizer.value.scrollToIndex(length - 1, { align: "end" });
+    virtualizer.value.scrollToIndex(items.length - 1, { align: "end" });
   },
 );
 </script>

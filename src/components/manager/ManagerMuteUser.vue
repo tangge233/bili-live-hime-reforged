@@ -10,23 +10,15 @@ import {
 import UserSelectModal, {
   type UserSelectItem,
 } from "@/components/manager/UserSelectModal.vue";
-
-interface MutedUser {
-  tuid: number;
-  tname: string;
-  uid: number;
-  name: string;
-  ctime: string;
-  face: string;
-  block_end_time: string;
-}
-
-type Status = "loading" | "error" | "empty" | "success";
+import { fetchAllPages, useAsyncList } from "@/composables/useAsyncList";
+import {
+  useRequestContext,
+  useRoomAuth,
+} from "@/composables/useRequestContext";
+import type { SilentUser } from "@/api/live";
 
 const toast = useToast();
 
-const state = ref<Status>("loading");
-const mutedUsers = ref<MutedUser[]>([]);
 const muteInput = ref("");
 const searching = ref(false);
 
@@ -36,7 +28,7 @@ const selectedId = ref<string | null>(null);
 
 const pendingMute = ref<{ id: string; username: string } | null>(null);
 const confirmMuteOpen = ref(false);
-const revokeTarget = ref<MutedUser | null>(null);
+const revokeTarget = ref<SilentUser | null>(null);
 const revokeOpen = ref(false);
 const submitting = ref(false);
 
@@ -49,25 +41,19 @@ function showError(error: unknown) {
   });
 }
 
-async function fetchAllMutedUsers() {
-  state.value = "loading";
-  try {
-    const firstPage = await getSilentUserList(1);
-    const pages = [];
-    for (let page = 2; page <= firstPage.total_page; page++) {
-      pages.push(getSilentUserList(page));
-    }
-    const remaining = await Promise.all(pages);
-    mutedUsers.value = [
-      ...(firstPage.data ?? []),
-      ...remaining.flatMap((page) => page.data ?? []),
-    ];
-    state.value = mutedUsers.value.length > 0 ? "success" : "empty";
-  } catch (error) {
-    state.value = "error";
-    showError(error);
-  }
-}
+const {
+  items: mutedUsers,
+  status: state,
+  load: fetchAllMutedUsers,
+} = useAsyncList<SilentUser>(async () => {
+  const auth = useRoomAuth();
+  const context = useRequestContext();
+
+  return fetchAllPages<SilentUser>(async (page) => {
+    const result = await getSilentUserList(page, auth, context);
+    return { items: result.data ?? [], totalPages: result.total_page };
+  });
+}, showError);
 
 async function search() {
   const keyword = muteInput.value.trim();
@@ -75,7 +61,7 @@ async function search() {
 
   searching.value = true;
   try {
-    const { items } = await searchUsers(keyword);
+    const { items } = await searchUsers(keyword, useRequestContext());
     userList.value = items.map((user) => ({
       name: user.uname,
       id: String(user.uid),
@@ -98,7 +84,12 @@ async function confirmMute() {
   if (!pendingMute.value) return;
   submitting.value = true;
   try {
-    await addSilentUser(pendingMute.value.id, String(-1));
+    await addSilentUser(
+      pendingMute.value.id,
+      String(-1),
+      useRoomAuth(),
+      useRequestContext(),
+    );
     muteInput.value = "";
     pendingMute.value = null;
     confirmMuteOpen.value = false;
@@ -110,7 +101,7 @@ async function confirmMute() {
   }
 }
 
-function requestRevoke(user: MutedUser) {
+function requestRevoke(user: SilentUser) {
   revokeTarget.value = user;
   revokeOpen.value = true;
 }
@@ -119,7 +110,11 @@ async function confirmRevoke() {
   if (!revokeTarget.value) return;
   submitting.value = true;
   try {
-    await deleteSilentUser(String(revokeTarget.value.tuid));
+    await deleteSilentUser(
+      String(revokeTarget.value.tuid),
+      useRoomAuth(),
+      useRequestContext(),
+    );
     revokeTarget.value = null;
     revokeOpen.value = false;
     await fetchAllMutedUsers();

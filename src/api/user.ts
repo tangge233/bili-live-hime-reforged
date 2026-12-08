@@ -1,4 +1,4 @@
-import { request } from "@/lib/api";
+import { request, type RequestContext } from "@/lib/api";
 
 const BASE_URL = "https://api.bilibili.com";
 
@@ -12,10 +12,15 @@ interface UserInfo {
   };
 }
 
-export async function getUserInfo(): Promise<UserInfo> {
-  return request<UserInfo>(BASE_URL, "/x/web-interface/nav", {
-    headers: {
-      Origin: BASE_URL,
+export async function getUserInfo(context: RequestContext): Promise<UserInfo> {
+  return request<UserInfo>(
+    BASE_URL,
+    "/x/web-interface/nav",
+    {
+      headers: {
+        Origin: BASE_URL,
+      },
     },
-  });
+    context,
+  );
 }

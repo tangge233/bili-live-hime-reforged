@@ -39,7 +39,6 @@ export interface AppConfig {
   avatar: string | null;
   username: string | null;
   roomId: number;
-  csrf: string | null;
   roomTitle: string;
   categoryId: string;
   areaId: string;
@@ -66,7 +65,6 @@ export const DEFAULT_CONFIG: AppConfig = {
   avatar: null,
   username: null,
   roomId: 0,
-  csrf: null,
   roomTitle: "",
   categoryId: "",
   areaId: "",

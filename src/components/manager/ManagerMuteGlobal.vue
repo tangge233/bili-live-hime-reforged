@@ -3,6 +3,10 @@ import { onMounted, ref } from "vue";
 import { useToast } from "@nuxt/ui/composables";
 import { getRoomSilent, setRoomSilent, type RoomSilentType } from "@/api/live";
 import { useCountdown } from "@/composables/useCountdown";
+import {
+  useRequestContext,
+  useRoomAuth,
+} from "@/composables/useRequestContext";
 
 type Status = "loading" | "error" | "success";
 type Duration = "30min" | "60min" | "permanent";
@@ -36,6 +40,14 @@ const durationItems = [
   { label: "永久", value: "permanent" },
 ];
 
+// The server reports the configured duration in `minute` (0 means
+// permanent) and the remaining time in `second`. Map it back onto the three
+// selectable options so an already active mute is displayed correctly.
+function resolveDuration(minute: number): Duration {
+  if (!Number.isFinite(minute) || minute <= 0) return "permanent";
+  return minute <= 30 ? "30min" : "60min";
+}
+
 function format(seconds: number) {
   const minutes = Math.floor(seconds / 60);
   const rest = seconds % 60;
@@ -54,17 +66,23 @@ function showError(error: unknown) {
 async function fetchConfig() {
   state.value = "loading";
   try {
-    const config = await getRoomSilent();
+    const config = await getRoomSilent(
+      useRoomAuth().roomId,
+      useRequestContext(),
+    );
     const type = config.type === "" ? "off" : config.type;
+    const duration = resolveDuration(config.minute);
     globalMute.value = {
       type,
       wealthLevel: type === "wealth" ? config.level : 1,
       medalLevel: type === "medal" ? config.level : 1,
-      duration: "30min",
+      duration,
     };
     enabled.value = type === "off";
-    if (type !== "off") {
-      countdown.reset();
+    countdown.reset();
+    // A permanent mute has no countdown: starting one with 0 seconds left
+    // would immediately report the mute as expired.
+    if (type !== "off" && duration !== "permanent") {
       countdown.setTimeLeft(config.second);
       countdown.start();
     }
@@ -92,10 +110,18 @@ async function applySilent() {
           ? 60
           : 0;
 
-    await setRoomSilent(globalMute.value.type, level, duration);
+    await setRoomSilent(
+      globalMute.value.type,
+      level,
+      duration,
+      useRoomAuth(),
+      useRequestContext(),
+    );
     countdown.reset();
-    countdown.setTimeLeft(duration * 60);
-    countdown.start();
+    if (duration > 0) {
+      countdown.setTimeLeft(duration * 60);
+      countdown.start();
+    }
     enabled.value = false;
   } catch (error) {
     showError(error);
@@ -107,7 +133,7 @@ async function applySilent() {
 async function cancelSilent() {
   submitting.value = true;
   try {
-    await setRoomSilent("off");
+    await setRoomSilent("off", 1, 0, useRoomAuth(), useRequestContext());
     countdown.reset();
     enabled.value = true;
   } catch (error) {

@@ -18,16 +18,12 @@ const MAX_CHILD_AREAS = 200;
 const COOKIE_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const CONTROL_CHARACTER_PATTERN = /[\r\n\0]/;
 
-type SecretFields = Pick<
-  AppConfig,
-  "cookies" | "csrf" | "roomToken" | "streams"
->;
+type SecretFields = Pick<AppConfig, "cookies" | "roomToken" | "streams">;
 type PublicConfig = Omit<AppConfig, keyof SecretFields>;
 
-const SECRET_KEYS = ["cookies", "csrf", "roomToken", "streams"] as const;
+const SECRET_KEYS = ["cookies", "roomToken", "streams"] as const;
 const EMPTY_SECRETS_JSON = JSON.stringify({
   cookies: [],
-  csrf: null,
   roomToken: "",
   streams: [],
 });
@@ -271,7 +267,6 @@ function sanitizeSecretFields(value: unknown): SecretFields {
 
   return {
     cookies: sanitizeCookies(source.cookies),
-    csrf: readNullableString(source.csrf, 512),
     roomToken: readString(source.roomToken, "", MAX_TOKEN_LENGTH),
     streams: sanitizeStreams(source.streams),
   };
@@ -306,7 +301,6 @@ function splitConfig(config: AppConfig): {
     },
     secrets: {
       cookies: config.cookies,
-      csrf: config.csrf,
       roomToken: config.roomToken,
       streams: config.streams,
     },

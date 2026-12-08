@@ -1,4 +1,3 @@
-import { useConfigStore } from "@/stores/config";
 import type { AppCookie } from "@/types/config";
 import { fetch } from "@tauri-apps/plugin-http";
 import { appSign } from "@/lib/app-sign";
@@ -18,6 +17,28 @@ const COMMON_HEADERS = {
 };
 
 const COOKIE_SPLIT_PATTERN = /,(?=\s*[!#$%&'*+\-.^_`|~0-9A-Za-z]+=)/;
+
+const SESSION_COOKIE_NAMES = ["SESSDATA", "bili_jct"];
+
+export interface RequestOptions extends RequestInit {
+  data?: Record<string, string>;
+}
+
+export interface RequestFlags {
+  /** Sign the form body with the app key instead of plain urlencoding. */
+  sign?: boolean;
+  /** Skip the shared `{ code, data }` envelope check and return the body. */
+  raw?: boolean;
+}
+
+/**
+ * Per-request credentials. The transport layer stays free of store access, so
+ * callers own where the cookie comes from and what a rotated session means.
+ */
+export interface RequestContext {
+  cookie: string;
+  onSessionCookies?: (cookies: AppCookie[]) => void;
+}
 
 /**
  * Parses one or more `Set-Cookie` header values. A naive `split(",")` breaks
@@ -60,45 +81,35 @@ function getSetCookieHeaders(response: Response): string[] {
   return combined ? [combined] : [];
 }
 
-function applyCookies(cookies: AppCookie[]) {
-  if (cookies.length === 0) return;
+/**
+ * Returns only the cookies that can change the session. Merging every
+ * tracking cookie would both bloat the secret store and risk overwriting
+ * unrelated values.
+ */
+function extractSessionCookies(response: Response): AppCookie[] {
+  const cookies = parseSetCookies(getSetCookieHeaders(response));
+  if (cookies.length === 0) return [];
 
-  // Only session-changing responses matter here. Merging every tracking
-  // cookie would both bloat the secret store and risk overwriting unrelated
-  // values.
-  const hasSessionCookie = cookies.some(
-    (cookie) => cookie.name === "SESSDATA" || cookie.name === "bili_jct",
+  const hasSessionCookie = cookies.some((cookie) =>
+    SESSION_COOKIE_NAMES.includes(cookie.name),
   );
-  if (!hasSessionCookie) return;
-
-  const current = useConfigStore().config.cookies;
-  const merged = new Map(current.map((cookie) => [cookie.name, cookie.value]));
-  for (const cookie of cookies) {
-    merged.set(cookie.name, cookie.value);
-  }
-
-  useConfigStore().setCookies(
-    [...merged].map(([name, value]) => ({ name, value })),
-  );
+  return hasSessionCookie ? cookies : [];
 }
 
 export async function request<T>(
-  base_url: string,
+  baseUrl: string,
   endpoint: string,
-  options: RequestInit & {
-    data?: Record<string, string>;
-  } = {},
-  requireSign: boolean = false,
-  raw: boolean = false,
+  options: RequestOptions = {},
+  context: RequestContext,
+  flags: RequestFlags = {},
 ): Promise<T> {
-  const state = useConfigStore();
-  const url = `${base_url}${endpoint}`;
+  const url = `${baseUrl}${endpoint}`;
   const method = options.method?.toUpperCase() || "GET";
 
-  const headers: HeadersInit = {
+  const headers: Record<string, string> = {
     ...COMMON_HEADERS,
-    ...options.headers,
-    cookie: state.getCookieString(),
+    ...(options.headers as Record<string, string> | undefined),
+    cookie: context.cookie,
   };
 
   const fetchOptions: RequestInit = {
@@ -108,13 +119,12 @@ export async function request<T>(
   };
 
   if (options.data && method !== "GET") {
-    (headers as Record<string, string>)["Content-Type"] =
+    headers["Content-Type"] =
       "application/x-www-form-urlencoded; charset=UTF-8";
-    if (requireSign) {
+    if (flags.sign) {
       fetchOptions.body = appSign(options.data);
     } else {
-      const urlSP = new URLSearchParams(options.data);
-      fetchOptions.body = urlSP.toString();
+      fetchOptions.body = new URLSearchParams(options.data).toString();
     }
   }
 
@@ -146,7 +156,7 @@ export async function request<T>(
     throw new Error(`HTTP ${response.status}: ${message}`);
   }
 
-  if (!raw) {
+  if (!flags.raw) {
     if (
       typeof data !== "object" ||
       data === null ||
@@ -169,12 +179,12 @@ export async function request<T>(
 
     // Only trust cookies from a fully successful API response. A failed
     // login/poll must not be able to replace the stored session.
-    applyCookies(parseSetCookies(getSetCookieHeaders(response)));
+    context.onSessionCookies?.(extractSessionCookies(response));
     return result.data as T;
   }
 
   // Raw responses have no shared envelope, so HTTP success is the only
   // success signal available.
-  applyCookies(parseSetCookies(getSetCookieHeaders(response)));
+  context.onSessionCookies?.(extractSessionCookies(response));
   return data as T;
 }

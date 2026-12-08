@@ -6,35 +6,41 @@ import { emit, listen } from "@tauri-apps/api/event";
 import { useToast } from "@nuxt/ui/composables";
 import { useConfigStore } from "@/stores/config";
 import { useWsStore } from "@/stores/ws";
-import { sendComment } from "@/api/live";
+import { useCommentFeed } from "@/composables/useCommentFeed";
 import CommentItem from "@/components/comments/CommentItem.vue";
 import SuperChatItem from "@/components/comments/SuperChatItem.vue";
 import VirtualCommentList from "@/components/comments/VirtualCommentList.vue";
 import RankList from "@/components/comments/RankList.vue";
 import UserActionModal from "@/components/comments/UserActionModal.vue";
-import type { CommentUser } from "@/types/comment";
 
 type Feed = "comments" | "superchats" | "audience";
 
 const OPACITY_STORAGE_KEY = "comments-window-opacity";
 const POSITION_STORAGE_KEY = "comments-window-position";
 const LARGE_FONT_STORAGE_KEY = "comments-large-font";
+const RECONNECT_DELAY = 5000;
 
 const configStore = useConfigStore();
 const wsStore = useWsStore();
 const toast = useToast();
 
 const feed = ref<Feed>("comments");
-const autoScroll = ref(true);
 const largeFont = ref(localStorage.getItem(LARGE_FONT_STORAGE_KEY) === "1");
 const showOpacity = ref(false);
 const opacity = ref(readOpacity());
-const newMessage = ref("");
-const sending = ref(false);
 const visible = ref(false);
 const clickThrough = ref(false);
-const userActionsOpen = ref(false);
-const selectedUser = ref<CommentUser | null>(null);
+
+const {
+  autoScroll,
+  newMessage,
+  sending,
+  userActionsOpen,
+  selectedUser,
+  send,
+  onInputEnter,
+  openUserActions,
+} = useCommentFeed();
 
 const attemptedCredentials = ref<string | null>(null);
 const ownsConnection = ref(false);
@@ -43,6 +49,7 @@ const cleanupFns: Array<() => void> = [];
 let disposed = false;
 let credentialTimer: ReturnType<typeof setInterval> | null = null;
 let positionTimer: ReturnType<typeof setTimeout> | null = null;
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
 const rankActive = computed(() => feed.value === "audience");
 
@@ -157,9 +164,29 @@ async function closeWindow() {
   }
 }
 
-function connectIfPossible() {
+function clearReconnect() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+}
+
+// `attemptedCredentials` prevents reconnecting on every reactive tick, but it
+// also used to make a dropped connection permanent. Retry on a delay instead,
+// so the floating window recovers on its own without a hot reconnect loop.
+function scheduleReconnect() {
+  if (reconnectTimer) return;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    attemptedCredentials.value = null;
+    void connectIfPossible();
+  }, RECONNECT_DELAY);
+}
+
+async function connectIfPossible() {
   if (!visible.value) {
     attemptedCredentials.value = null;
+    clearReconnect();
     return;
   }
 
@@ -172,7 +199,13 @@ function connectIfPossible() {
 
   attemptedCredentials.value = credentials;
   ownsConnection.value = true;
-  void wsStore.connect(uid, roomId, roomToken);
+  await wsStore.connect(uid, roomId, roomToken);
+
+  // `connect` resolves once the backend accepted the request, not once the
+  // socket is up, so only retry when nothing is in flight any more.
+  if (!wsStore.connected && !wsStore.connecting) {
+    scheduleReconnect();
+  }
 }
 
 watch(
@@ -185,12 +218,13 @@ watch(
     wsStore.connecting,
   ],
   () => {
-    connectIfPossible();
+    void connectIfPossible();
 
     // Only disconnect connections this window opened itself. The main window
     // may already own the shared backend connection; hiding the floating
     // window must not tear that connection down.
     if (!visible.value && ownsConnection.value) {
+      clearReconnect();
       attemptedCredentials.value = null;
       if (wsStore.connected || wsStore.connecting) {
         void wsStore.disconnect();
@@ -201,6 +235,22 @@ watch(
   { immediate: true },
 );
 
+// A connection this window owns can drop without any local state changing
+// (server restart, network loss). Watch the connection flags directly so the
+// retry is scheduled even when the credential watcher does not re-run.
+watch(
+  () => [wsStore.connected, wsStore.connecting],
+  ([connected, connecting]) => {
+    if (connected || connecting) {
+      clearReconnect();
+      return;
+    }
+    if (!visible.value || !ownsConnection.value) return;
+    if (!configStore.config.roomToken) return;
+    scheduleReconnect();
+  },
+);
+
 watch(opacity, (value) => {
   localStorage.setItem(OPACITY_STORAGE_KEY, String(value));
 });
@@ -208,36 +258,6 @@ watch(opacity, (value) => {
 watch(largeFont, (value) => {
   localStorage.setItem(LARGE_FONT_STORAGE_KEY, value ? "1" : "0");
 });
-
-async function send() {
-  const message = newMessage.value.trim();
-  if (!message || sending.value) return;
-
-  sending.value = true;
-  try {
-    await sendComment(message);
-    newMessage.value = "";
-  } catch (error) {
-    toast.add({
-      title: "发送失败",
-      description: error instanceof Error ? error.message : String(error),
-      color: "error",
-      icon: "i-lucide-circle-alert",
-    });
-  } finally {
-    sending.value = false;
-  }
-}
-
-function onInputEnter(event: KeyboardEvent) {
-  if (event.isComposing) return;
-  void send();
-}
-
-function openUserActions(user: CommentUser) {
-  selectedUser.value = user;
-  userActionsOpen.value = true;
-}
 
 onMounted(async () => {
   document.body.classList.add("floating-window");
@@ -317,6 +337,7 @@ onMounted(async () => {
 onUnmounted(() => {
   disposed = true;
   if (credentialTimer) clearInterval(credentialTimer);
+  clearReconnect();
   cleanupFns.forEach((fn) => fn());
   document.body.classList.remove("floating-window");
 });

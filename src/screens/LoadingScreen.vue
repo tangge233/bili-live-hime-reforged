@@ -3,6 +3,7 @@ import { onUnmounted, ref, watch } from "vue";
 import { useConfigStore } from "@/stores/config";
 import { getUserInfo } from "@/api/user";
 import { getAreaList, getRoomId, getRoomInfo, getRoomToken } from "@/api/live";
+import { useRequestContext, useWbiKeys } from "@/composables/useRequestContext";
 
 const emit = defineEmits<{
   "validation-complete": [isValid: boolean];
@@ -23,9 +24,11 @@ async function validateToken() {
     return;
   }
 
+  const context = useRequestContext();
+
   try {
     status.value = "正在验证令牌...";
-    const userRes = await getUserInfo();
+    const userRes = await getUserInfo(context);
     if (cancelled) return;
 
     const uid = userRes.mid;
@@ -47,7 +50,7 @@ async function validateToken() {
     });
 
     status.value = "获取直播间信息...";
-    const roomIdRes = await getRoomId(uid);
+    const roomIdRes = await getRoomId(uid, context);
     if (cancelled) return;
     configStore.updateConfig({ roomId: roomIdRes.room_id });
 
@@ -56,7 +59,7 @@ async function validateToken() {
     // not fail login if this optional refresh is unavailable.
     status.value = "同步直播状态...";
     try {
-      const roomInfo = await getRoomInfo(roomIdRes.room_id);
+      const roomInfo = await getRoomInfo(roomIdRes.room_id, context);
       if (cancelled) return;
 
       const isLive = roomInfo.live_status === 1;
@@ -79,12 +82,16 @@ async function validateToken() {
     }
 
     status.value = "获取分区信息...";
-    const areaRes = await getAreaList();
+    const areaRes = await getAreaList(context);
     if (cancelled) return;
     configStore.updateConfig({ areaList: areaRes });
 
     status.value = "获取消息流...";
-    const roomTokenRes = await getRoomToken(roomIdRes.room_id);
+    const roomTokenRes = await getRoomToken(
+      roomIdRes.room_id,
+      useWbiKeys(),
+      context,
+    );
     if (cancelled) return;
     configStore.updateConfig({ roomToken: roomTokenRes.token });
 

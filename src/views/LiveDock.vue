@@ -17,6 +17,7 @@ import { useConfigStore } from "@/stores/config";
 import { useLiveStore } from "@/stores/live";
 import { useRelayStore } from "@/stores/relay";
 import { getRoomInfo } from "@/api/live";
+import { useRequestContext } from "@/composables/useRequestContext";
 
 type Panel = "account" | "manager" | "settings";
 
@@ -135,7 +136,10 @@ async function pollLiveStatus() {
 
   statusPolling = true;
   try {
-    const info = await getRoomInfo(configStore.config.roomId);
+    const info = await getRoomInfo(
+      configStore.config.roomId,
+      useRequestContext(),
+    );
     const isLive = info.live_status === 1;
     if (isLive === configStore.config.isOpenLive) return;
 

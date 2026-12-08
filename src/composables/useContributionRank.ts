@@ -1,5 +1,7 @@
 import { onUnmounted, ref, watch, type Ref } from "vue";
 import { getContributionRank, type ContributionRankItem } from "@/api/live";
+import { useRequestContext, useWbiKeys } from "@/composables/useRequestContext";
+import { useConfigStore } from "@/stores/config";
 
 const REFRESH_INTERVAL = 5000;
 
@@ -24,7 +26,13 @@ export function useContributionRank(enabled: Ref<boolean>) {
     error.value = null;
 
     try {
-      const data = await getContributionRank();
+      const { uid, roomId } = useConfigStore().config;
+      const data = await getContributionRank(
+        uid,
+        roomId,
+        useWbiKeys(),
+        useRequestContext(),
+      );
       if (currentRequest === requestId) {
         items.value = data.item ?? [];
       }

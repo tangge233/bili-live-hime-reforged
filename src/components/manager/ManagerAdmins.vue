@@ -2,6 +2,11 @@
 import { onMounted, ref } from "vue";
 import { useToast } from "@nuxt/ui/composables";
 import { addRoomAdmin, deleteRoomAdmin, getRoomAdmins } from "@/api/live";
+import { fetchAllPages, useAsyncList } from "@/composables/useAsyncList";
+import {
+  useRequestContext,
+  useRoomAuth,
+} from "@/composables/useRequestContext";
 
 interface Admin {
   uid: number;
@@ -10,12 +15,8 @@ interface Admin {
   ctime: string;
 }
 
-type Status = "loading" | "error" | "empty" | "success";
-
 const toast = useToast();
 
-const state = ref<Status>("loading");
-const admins = ref<Admin[]>([]);
 const maxCount = ref(0);
 const adminInput = ref("");
 
@@ -34,27 +35,20 @@ function showError(error: unknown) {
   });
 }
 
-async function fetchAllAdmins() {
-  state.value = "loading";
-  try {
-    const firstPage = await getRoomAdmins(1);
-    maxCount.value = firstPage.max_room_anchors_number;
+const {
+  items: admins,
+  status: state,
+  load: fetchAllAdmins,
+} = useAsyncList<Admin>(async () => {
+  const context = useRequestContext();
+  const firstPage = await getRoomAdmins(1, context);
+  maxCount.value = firstPage.max_room_anchors_number;
 
-    const pages = [];
-    for (let page = 2; page <= firstPage.page.total_page; page++) {
-      pages.push(getRoomAdmins(page));
-    }
-    const remaining = await Promise.all(pages);
-    admins.value = [
-      ...(firstPage.data ?? []),
-      ...remaining.flatMap((page) => page.data ?? []),
-    ];
-    state.value = admins.value.length > 0 ? "success" : "empty";
-  } catch (error) {
-    state.value = "error";
-    showError(error);
-  }
-}
+  return fetchAllPages<Admin>(async (page) => {
+    const result = await getRoomAdmins(page, context);
+    return { items: result.data ?? [], totalPages: result.page.total_page };
+  });
+}, showError);
 
 function requestAppoint() {
   const value = adminInput.value.trim();
@@ -67,7 +61,7 @@ async function confirmAppoint() {
   if (!pendingAdd.value) return;
   submitting.value = true;
   try {
-    await addRoomAdmin(pendingAdd.value);
+    await addRoomAdmin(pendingAdd.value, useRoomAuth(), useRequestContext());
     adminInput.value = "";
     pendingAdd.value = "";
     confirmOpen.value = false;
@@ -88,7 +82,11 @@ async function confirmRevoke() {
   if (!pendingRevoke.value) return;
   submitting.value = true;
   try {
-    await deleteRoomAdmin(String(pendingRevoke.value.uid));
+    await deleteRoomAdmin(
+      String(pendingRevoke.value.uid),
+      useRoomAuth(),
+      useRequestContext(),
+    );
     pendingRevoke.value = null;
     revokeOpen.value = false;
     await fetchAllAdmins();

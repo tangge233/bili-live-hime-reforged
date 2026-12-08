@@ -1,4 +1,4 @@
-import { request } from "@/lib/api";
+import { request, type RequestContext } from "@/lib/api";
 
 const BASE_URL = "https://passport.bilibili.com";
 
@@ -11,7 +11,9 @@ interface QrCodeStatus {
   code: number;
 }
 
-export async function getLoginQrcode(): Promise<GenerateQRCode> {
+export async function getLoginQrcode(
+  context: RequestContext,
+): Promise<GenerateQRCode> {
   return request<GenerateQRCode>(
     BASE_URL,
     "/x/passport-login/web/qrcode/generate",
@@ -20,11 +22,13 @@ export async function getLoginQrcode(): Promise<GenerateQRCode> {
         Origin: BASE_URL,
       },
     },
+    context,
   );
 }
 
 export async function pollQrCodeStatus(
   qrCodeKey: string,
+  context: RequestContext,
 ): Promise<QrCodeStatus> {
   return request<QrCodeStatus>(
     BASE_URL,
@@ -34,5 +38,6 @@ export async function pollQrCodeStatus(
         Origin: BASE_URL,
       },
     },
+    context,
   );
 }

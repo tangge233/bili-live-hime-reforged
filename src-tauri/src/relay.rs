@@ -170,14 +170,24 @@ pub async fn stop(state: &RelayAppState) {
     }
 }
 
+/// Clones the control sender and releases the state lock before returning.
+///
+/// The channel is bounded, so a send can block until the runner drains it. The
+/// runner may be busy writing a large pending buffer without polling the
+/// channel, so holding the state lock across the send would deadlock stop,
+/// which needs the same lock.
+async fn control_sender(state: &RelayAppState) -> Result<mpsc::Sender<RelayControl>, String> {
+    let guard = state.lock().await;
+    guard
+        .control
+        .clone()
+        .ok_or_else(|| "推流转发未运行".to_string())
+}
+
 pub async fn set_target(state: &RelayAppState, session: u64, url: String) -> Result<(), String> {
     validate_target(&url)?;
 
-    let guard = state.lock().await;
-    let Some(control) = &guard.control else {
-        return Err("推流转发未运行".to_string());
-    };
-
+    let control = control_sender(state).await?;
     control
         .send(RelayControl::Target { session, url })
         .await
@@ -185,11 +195,7 @@ pub async fn set_target(state: &RelayAppState, session: u64, url: String) -> Res
 }
 
 pub async fn abort(state: &RelayAppState, session: u64) -> Result<(), String> {
-    let guard = state.lock().await;
-    let Some(control) = &guard.control else {
-        return Err("推流转发未运行".to_string());
-    };
-
+    let control = control_sender(state).await?;
     control
         .send(RelayControl::Abort { session })
         .await

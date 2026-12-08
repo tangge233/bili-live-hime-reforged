@@ -3,13 +3,12 @@ import { computed, ref } from "vue";
 import { useToast } from "@nuxt/ui/composables";
 import { useConfigStore } from "@/stores/config";
 import { useWsStore } from "@/stores/ws";
-import { sendComment } from "@/api/live";
+import { useCommentFeed } from "@/composables/useCommentFeed";
 import CommentItem from "@/components/comments/CommentItem.vue";
 import SuperChatItem from "@/components/comments/SuperChatItem.vue";
 import VirtualCommentList from "@/components/comments/VirtualCommentList.vue";
 import RankList from "@/components/comments/RankList.vue";
 import UserActionModal from "@/components/comments/UserActionModal.vue";
-import type { CommentUser } from "@/types/comment";
 
 type Feed = "all" | "superchat" | "audience";
 
@@ -28,14 +27,20 @@ const wsStore = useWsStore();
 const toast = useToast();
 
 const feed = ref<Feed>("all");
-const autoScroll = ref(true);
-const newMessage = ref("");
-const sending = ref(false);
 const filterOpen = ref(false);
 const showEnter = ref(true);
 const showGift = ref(true);
-const userActionsOpen = ref(false);
-const selectedUser = ref<CommentUser | null>(null);
+
+const {
+  autoScroll,
+  newMessage,
+  sending,
+  userActionsOpen,
+  selectedUser,
+  send,
+  onInputEnter,
+  openUserActions,
+} = useCommentFeed();
 
 const visibleMessages = computed(() =>
   wsStore.regularMessages.filter((message) => {
@@ -80,11 +85,6 @@ function clearMessages() {
   filterOpen.value = false;
 }
 
-function openUserActions(user: CommentUser) {
-  selectedUser.value = user;
-  userActionsOpen.value = true;
-}
-
 async function toggleConnection() {
   if (wsStore.connected) {
     await wsStore.disconnect();
@@ -103,32 +103,6 @@ async function toggleConnection() {
   }
 
   await wsStore.connect(config.uid, config.roomId, config.roomToken);
-}
-
-function onInputEnter(event: KeyboardEvent) {
-  // Do not submit while an IME is composing a Chinese message.
-  if (event.isComposing) return;
-  void send();
-}
-
-async function send() {
-  const message = newMessage.value.trim();
-  if (!message || sending.value) return;
-
-  sending.value = true;
-  try {
-    await sendComment(message);
-    newMessage.value = "";
-  } catch (error) {
-    toast.add({
-      title: "发送失败",
-      description: error instanceof Error ? error.message : String(error),
-      color: "error",
-      icon: "i-lucide-circle-alert",
-    });
-  } finally {
-    sending.value = false;
-  }
 }
 </script>
 

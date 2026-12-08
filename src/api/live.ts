@@ -1,8 +1,8 @@
-import { request } from "@/lib/api";
+import { request, type RequestContext } from "@/lib/api";
 import type { ParentArea } from "@/types/config";
 import { encWbi } from "@/lib/wbi";
-import { useConfigStore } from "@/stores/config";
 import { appSign } from "@/lib/app-sign";
+import type { RoomAuth, WbiKeys } from "@/composables/useRequestContext";
 
 const BASE_URL = "https://api.live.bilibili.com";
 
@@ -68,16 +68,18 @@ interface RoomAdmins {
   max_room_anchors_number: number;
 }
 
-interface SilentUser {
-  data: {
-    tuid: number; // 被封禁用户 UID
-    tname: string; // 被封禁用户昵称
-    uid: number; // 操作者 UID
-    name: string; // 操作者昵称
-    ctime: string;
-    face: string;
-    block_end_time: string;
-  }[];
+export interface SilentUser {
+  tuid: number; // 被封禁用户 UID
+  tname: string; // 被封禁用户昵称
+  uid: number; // 操作者 UID
+  name: string; // 操作者昵称
+  ctime: string;
+  face: string;
+  block_end_time: string;
+}
+
+interface SilentUserPage {
+  data: SilentUser[];
   total: number;
   total_page: number;
 }
@@ -122,15 +124,33 @@ interface ContributionRank {
   item: ContributionRankItem[] | null;
 }
 
-export async function getRoomId(uid: number): Promise<RoomId> {
-  return request<RoomId>(BASE_URL, `/room/v2/Room/room_id_by_uid?uid=${uid}`, {
-    headers: {
-      Origin: BASE_URL,
-    },
-  });
+interface KeywordList {
+  keyword_list: {
+    keyword: string;
+  }[];
+  max_limit: number;
 }
 
-export async function getRoomInfo(roomId: number): Promise<RoomInfo> {
+export async function getRoomId(
+  uid: number,
+  context: RequestContext,
+): Promise<RoomId> {
+  return request<RoomId>(
+    BASE_URL,
+    `/room/v2/Room/room_id_by_uid?uid=${uid}`,
+    {
+      headers: {
+        Origin: BASE_URL,
+      },
+    },
+    context,
+  );
+}
+
+export async function getRoomInfo(
+  roomId: number,
+  context: RequestContext,
+): Promise<RoomInfo> {
   return request<RoomInfo>(
     BASE_URL,
     `/room/v1/Room/get_info?room_id=${roomId}`,
@@ -140,10 +160,13 @@ export async function getRoomInfo(roomId: number): Promise<RoomInfo> {
         Referer: "https://live.bilibili.com/",
       },
     },
+    context,
   );
 }
 
-export async function getAreaList(): Promise<ParentArea[]> {
+export async function getAreaList(
+  context: RequestContext,
+): Promise<ParentArea[]> {
   const areas = await request<ParentArea[]>(
     BASE_URL,
     "/room/v1/Area/getList?show_pinyin=1",
@@ -152,6 +175,7 @@ export async function getAreaList(): Promise<ParentArea[]> {
         Origin: BASE_URL,
       },
     },
+    context,
   );
 
   // The API returns parent area ids as numbers but child area ids as
@@ -168,10 +192,12 @@ export async function getAreaList(): Promise<ParentArea[]> {
   }));
 }
 
-export async function getRoomToken(roomId: number): Promise<RoomTokenInfo> {
-  const config = useConfigStore().config;
-  //type=0&web_location=444.8
-  const query = encWbi({ id: roomId, type: 0 }, config.img_url, config.sub_url);
+export async function getRoomToken(
+  roomId: number,
+  wbi: WbiKeys,
+  context: RequestContext,
+): Promise<RoomTokenInfo> {
+  const query = encWbi({ id: roomId, type: 0 }, wbi.imgKey, wbi.subKey);
   return request<RoomTokenInfo>(
     BASE_URL,
     `/xlive/web-room/v1/index/getDanmuInfo?${query}`,
@@ -181,10 +207,13 @@ export async function getRoomToken(roomId: number): Promise<RoomTokenInfo> {
         referer: "https://live.bilibili.com/",
       },
     },
+    context,
   );
 }
 
-export async function getLiveVersion(): Promise<LiveVersion> {
+export async function getLiveVersion(
+  context: RequestContext,
+): Promise<LiveVersion> {
   const verQueryParams = {
     system_version: String(2),
     ts: String(Date.now()),
@@ -197,48 +226,67 @@ export async function getLiveVersion(): Promise<LiveVersion> {
         Origin: BASE_URL,
       },
     },
+    context,
   );
 }
 
-export async function updateRoomTitle(title: string): Promise<[]> {
-  const state = useConfigStore();
-  return request<[]>(BASE_URL, `/room/v1/Room/update`, {
-    method: "POST",
-    headers: {
-      Origin: BASE_URL,
+export async function updateRoomTitle(
+  title: string,
+  auth: RoomAuth,
+  context: RequestContext,
+): Promise<void> {
+  await request<[]>(
+    BASE_URL,
+    `/room/v1/Room/update`,
+    {
+      method: "POST",
+      headers: {
+        Origin: BASE_URL,
+      },
+      data: {
+        room_id: String(auth.roomId),
+        csrf: auth.csrf,
+        csrf_token: auth.csrf,
+        title: title,
+        platform: "pc_link",
+      },
     },
-    data: {
-      room_id: String(state.config.roomId),
-      csrf: state.getCookie("bili_jct") || "",
-      csrf_token: state.getCookie("bili_jct") || "",
-      title: title,
-      platform: "pc_link",
-    },
-  });
+    context,
+  );
 }
 
-export async function updateRoomArea(areaId: string): Promise<[]> {
-  const state = useConfigStore();
-  return request<[]>(BASE_URL, `/room/v1/Room/update`, {
-    method: "POST",
-    headers: {
-      Origin: BASE_URL,
+export async function updateRoomArea(
+  areaId: string,
+  auth: RoomAuth,
+  context: RequestContext,
+): Promise<void> {
+  await request<[]>(
+    BASE_URL,
+    `/room/v1/Room/update`,
+    {
+      method: "POST",
+      headers: {
+        Origin: BASE_URL,
+      },
+      data: {
+        room_id: String(auth.roomId),
+        csrf: auth.csrf,
+        csrf_token: auth.csrf,
+        area_id: areaId,
+        platform: "pc_link",
+      },
     },
-    data: {
-      room_id: String(state.config.roomId),
-      csrf: state.getCookie("bili_jct") || "",
-      csrf_token: state.getCookie("bili_jct") || "",
-      area_id: areaId,
-      platform: "pc_link",
-    },
-  });
+    context,
+  );
 }
 
 export async function startLive(
   version: string,
   build: string,
+  areaId: string,
+  auth: RoomAuth,
+  context: RequestContext,
 ): Promise<StartLive> {
-  const state = useConfigStore();
   return request<StartLive>(
     BASE_URL,
     `/room/v1/Room/startLive`,
@@ -248,63 +296,80 @@ export async function startLive(
         Origin: BASE_URL,
       },
       data: {
-        room_id: String(state.config.roomId),
+        room_id: String(auth.roomId),
         platform: "pc_link",
         backup_stream: "0",
-        csrf: state.getCookie("bili_jct") || "",
-        csrf_token: state.getCookie("bili_jct") || "",
-        area_v2: state.config.areaId || "",
+        csrf: auth.csrf,
+        csrf_token: auth.csrf,
+        area_v2: areaId,
         version: version,
         build: build,
         ts: String(Date.now()),
       },
     },
-    true,
-    true,
+    context,
+    // startLive reports verification requirements through `code`, so the
+    // shared envelope check must not reject those responses.
+    { sign: true, raw: true },
   );
 }
 
-export async function stopLive(): Promise<[]> {
-  const state = useConfigStore();
-  return request<[]>(BASE_URL, `/room/v1/Room/stopLive`, {
-    method: "POST",
-    headers: {
-      Origin: BASE_URL,
+export async function stopLive(
+  auth: RoomAuth,
+  context: RequestContext,
+): Promise<void> {
+  await request<[]>(
+    BASE_URL,
+    `/room/v1/Room/stopLive`,
+    {
+      method: "POST",
+      headers: {
+        Origin: BASE_URL,
+      },
+      data: {
+        room_id: String(auth.roomId),
+        csrf: auth.csrf,
+        platform: "pc_link",
+        csrf_token: auth.csrf,
+      },
     },
-    data: {
-      room_id: String(state.config.roomId),
-      csrf: state.getCookie("bili_jct") || "",
-      platform: "pc_link",
-      csrf_token: state.getCookie("bili_jct") || "",
-    },
-  });
-}
-
-export async function sendComment(comment: string): Promise<[]> {
-  const state = useConfigStore();
-  const query = encWbi(
-    { web_location: 444.8 },
-    state.config.img_url,
-    state.config.sub_url,
+    context,
   );
-  return request<[]>(BASE_URL, `/msg/send?${query}`, {
-    method: "POST",
-    headers: {
-      Origin: BASE_URL,
-    },
-    data: {
-      msg: comment,
-      color: String(16777215),
-      fontsize: String(25),
-      rnd: String(Date.now()),
-      roomid: String(state.config.roomId),
-      csrf_token: state.getCookie("bili_jct") || "",
-      csrf: state.getCookie("bili_jct") || "",
-    },
-  });
 }
 
-export async function getRoomAdmins(page: number): Promise<RoomAdmins> {
+export async function sendComment(
+  comment: string,
+  auth: RoomAuth,
+  wbi: WbiKeys,
+  context: RequestContext,
+): Promise<void> {
+  const query = encWbi({ web_location: 444.8 }, wbi.imgKey, wbi.subKey);
+  await request<[]>(
+    BASE_URL,
+    `/msg/send?${query}`,
+    {
+      method: "POST",
+      headers: {
+        Origin: BASE_URL,
+      },
+      data: {
+        msg: comment,
+        color: String(16777215),
+        fontsize: String(25),
+        rnd: String(Date.now()),
+        roomid: String(auth.roomId),
+        csrf_token: auth.csrf,
+        csrf: auth.csrf,
+      },
+    },
+    context,
+  );
+}
+
+export async function getRoomAdmins(
+  page: number,
+  context: RequestContext,
+): Promise<RoomAdmins> {
   return request<RoomAdmins>(
     BASE_URL,
     `/xlive/app-ucenter/v1/roomAdmin/get_by_anchor?page=${page}`,
@@ -313,46 +378,66 @@ export async function getRoomAdmins(page: number): Promise<RoomAdmins> {
         Origin: BASE_URL,
       },
     },
+    context,
   );
 }
 
-export async function addRoomAdmin(id: string): Promise<object> {
-  const csrf = useConfigStore().getCookie("bili_jct") || "";
-  return request<object>(BASE_URL, `/xlive/web-ucenter/v1/roomAdmin/appoint`, {
-    method: "POST",
-    headers: {
-      origin: "https://live.bilibili.com",
+export async function addRoomAdmin(
+  id: string,
+  auth: RoomAuth,
+  context: RequestContext,
+): Promise<void> {
+  await request<object>(
+    BASE_URL,
+    `/xlive/web-ucenter/v1/roomAdmin/appoint`,
+    {
+      method: "POST",
+      headers: {
+        origin: "https://live.bilibili.com",
+      },
+      data: {
+        admin: id,
+        admin_level: "1",
+        csrf_token: auth.csrf,
+        csrf: auth.csrf,
+        visit_id: "",
+      },
     },
-    data: {
-      admin: id,
-      admin_level: "1",
-      csrf_token: csrf,
-      csrf: csrf,
-      visit_id: "",
-    },
-  });
+    context,
+  );
 }
 
-export async function deleteRoomAdmin(id: string): Promise<object> {
-  const csrf = useConfigStore().getCookie("bili_jct") || "";
-  return request<object>(BASE_URL, `/xlive/app-ucenter/v1/roomAdmin/dismiss`, {
-    method: "POST",
-    headers: {
-      Origin: BASE_URL,
+export async function deleteRoomAdmin(
+  id: string,
+  auth: RoomAuth,
+  context: RequestContext,
+): Promise<void> {
+  await request<object>(
+    BASE_URL,
+    `/xlive/app-ucenter/v1/roomAdmin/dismiss`,
+    {
+      method: "POST",
+      headers: {
+        Origin: BASE_URL,
+      },
+      data: {
+        uid: id,
+        csrf_token: auth.csrf,
+        csrf: auth.csrf,
+        visit_id: "",
+      },
     },
-    data: {
-      uid: id,
-      csrf_token: csrf,
-      csrf: csrf,
-      visit_id: "",
-    },
-  });
+    context,
+  );
 }
 
-export async function getSilentUserList(page: number): Promise<SilentUser> {
-  const roomId = useConfigStore().config.roomId;
-  const csrf = useConfigStore().getCookie("bili_jct") || "";
-  return request<SilentUser>(
+// `ps` is the page number for this endpoint, not the page size.
+export async function getSilentUserList(
+  page: number,
+  auth: RoomAuth,
+  context: RequestContext,
+): Promise<SilentUserPage> {
+  return request<SilentUserPage>(
     BASE_URL,
     `/xlive/web-ucenter/v1/banned/GetSilentUserList`,
     {
@@ -361,17 +446,21 @@ export async function getSilentUserList(page: number): Promise<SilentUser> {
         Origin: BASE_URL,
       },
       data: {
-        room_id: `${roomId}`,
+        room_id: `${auth.roomId}`,
         ps: `${page}`,
-        csrf_token: csrf,
-        csrf: csrf,
+        csrf_token: auth.csrf,
+        csrf: auth.csrf,
         visit_id: "",
       },
     },
+    context,
   );
 }
 
-export async function searchUsers(search: string): Promise<SearchUser> {
+export async function searchUsers(
+  search: string,
+  context: RequestContext,
+): Promise<SearchUser> {
   const query = new URLSearchParams({ search });
   return request<SearchUser>(
     BASE_URL,
@@ -381,13 +470,17 @@ export async function searchUsers(search: string): Promise<SearchUser> {
         Origin: BASE_URL,
       },
     },
+    context,
   );
 }
 
-export async function addSilentUser(id: string, time: string): Promise<object> {
-  const roomId = useConfigStore().config.roomId;
-  const csrf = useConfigStore().getCookie("bili_jct") || "";
-  return request<object>(
+export async function addSilentUser(
+  id: string,
+  time: string,
+  auth: RoomAuth,
+  context: RequestContext,
+): Promise<void> {
+  await request<object>(
     BASE_URL,
     `/xlive/web-ucenter/v1/banned/AddSilentUser`,
     {
@@ -396,22 +489,25 @@ export async function addSilentUser(id: string, time: string): Promise<object> {
         Origin: BASE_URL,
       },
       data: {
-        room_id: `${roomId}`,
+        room_id: `${auth.roomId}`,
         tuid: id,
         mobile_app: "web",
         hour: time,
-        csrf_token: csrf,
-        csrf: csrf,
+        csrf_token: auth.csrf,
+        csrf: auth.csrf,
         visit_id: "",
       },
     },
+    context,
   );
 }
 
-export async function deleteSilentUser(id: string): Promise<object> {
-  const roomId = useConfigStore().config.roomId;
-  const csrf = useConfigStore().getCookie("bili_jct") || "";
-  return request<object>(
+export async function deleteSilentUser(
+  id: string,
+  auth: RoomAuth,
+  context: RequestContext,
+): Promise<void> {
+  await request<object>(
     BASE_URL,
     `/xlive/web-ucenter/v1/banned/DelSilentUser`,
     {
@@ -420,19 +516,22 @@ export async function deleteSilentUser(id: string): Promise<object> {
         Origin: BASE_URL,
       },
       data: {
-        room_id: `${roomId}`,
+        room_id: `${auth.roomId}`,
         tuid: id,
         mobi_app: "web",
-        csrf_token: csrf,
-        csrf: csrf,
+        csrf_token: auth.csrf,
+        csrf: auth.csrf,
         visit_id: "",
       },
     },
+    context,
   );
 }
 
-export async function getRoomSilent(): Promise<RoomSilent> {
-  const roomId = useConfigStore().config.roomId;
+export async function getRoomSilent(
+  roomId: number,
+  context: RequestContext,
+): Promise<RoomSilent> {
   return request<RoomSilent>(
     BASE_URL,
     `/xlive/web-room/v1/banned/GetRoomSilent?room_id=${roomId}`,
@@ -441,6 +540,7 @@ export async function getRoomSilent(): Promise<RoomSilent> {
         Origin: BASE_URL,
       },
     },
+    context,
   );
 }
 
@@ -448,36 +548,35 @@ export async function setRoomSilent(
   type: RoomSilentType,
   level: number = 1,
   minute: number = 0,
-): Promise<object> {
-  const roomId = useConfigStore().config.roomId;
-  const csrf = useConfigStore().getCookie("bili_jct") || "";
-  return request<object>(BASE_URL, `/xlive/web-room/v1/banned/RoomSilent`, {
-    method: "POST",
-    headers: {
-      Origin: BASE_URL,
+  auth: RoomAuth,
+  context: RequestContext,
+): Promise<void> {
+  await request<object>(
+    BASE_URL,
+    `/xlive/web-room/v1/banned/RoomSilent`,
+    {
+      method: "POST",
+      headers: {
+        Origin: BASE_URL,
+      },
+      data: {
+        room_id: `${auth.roomId}`,
+        type: type,
+        level: String(level),
+        minute: String(minute),
+        csrf_token: auth.csrf,
+        csrf: auth.csrf,
+        visit_id: "",
+      },
     },
-    data: {
-      room_id: `${roomId}`,
-      type: type,
-      level: String(level),
-      minute: String(minute),
-      csrf_token: csrf,
-      csrf: csrf,
-      visit_id: "",
-    },
-  });
+    context,
+  );
 }
 
-interface KeywordList {
-  keyword_list: {
-    keyword: string;
-  }[];
-  max_limit: number;
-}
-
-export async function getBlockedWords(): Promise<KeywordList> {
-  const roomId = useConfigStore().config.roomId;
-  const csrf = useConfigStore().getCookie("bili_jct") || "";
+export async function getBlockedWords(
+  auth: RoomAuth,
+  context: RequestContext,
+): Promise<KeywordList> {
   return request<KeywordList>(
     BASE_URL,
     `/xlive/web-ucenter/v1/banned/GetShieldKeywordList`,
@@ -487,19 +586,22 @@ export async function getBlockedWords(): Promise<KeywordList> {
         Origin: BASE_URL,
       },
       data: {
-        room_id: `${roomId}`,
-        csrf_token: csrf,
-        csrf: csrf,
+        room_id: `${auth.roomId}`,
+        csrf_token: auth.csrf,
+        csrf: auth.csrf,
         visit_id: "",
       },
     },
+    context,
   );
 }
 
-export async function addBlockedWords(keyword: string): Promise<object> {
-  const roomId = useConfigStore().config.roomId;
-  const csrf = useConfigStore().getCookie("bili_jct") || "";
-  return request<object>(
+export async function addBlockedWords(
+  keyword: string,
+  auth: RoomAuth,
+  context: RequestContext,
+): Promise<void> {
+  await request<object>(
     BASE_URL,
     `/xlive/web-ucenter/v1/banned/AddShieldKeyword`,
     {
@@ -508,20 +610,23 @@ export async function addBlockedWords(keyword: string): Promise<object> {
         Origin: BASE_URL,
       },
       data: {
-        room_id: `${roomId}`,
+        room_id: `${auth.roomId}`,
         keyword: keyword,
-        csrf_token: csrf,
-        csrf: csrf,
+        csrf_token: auth.csrf,
+        csrf: auth.csrf,
         visit_id: "",
       },
     },
+    context,
   );
 }
 
-export async function deleteBlockedWords(keyword: string): Promise<object> {
-  const roomId = useConfigStore().config.roomId;
-  const csrf = useConfigStore().getCookie("bili_jct") || "";
-  return request<object>(
+export async function deleteBlockedWords(
+  keyword: string,
+  auth: RoomAuth,
+  context: RequestContext,
+): Promise<void> {
+  await request<object>(
     BASE_URL,
     `/xlive/web-ucenter/v1/banned/DelShieldKeyword`,
     {
@@ -530,22 +635,27 @@ export async function deleteBlockedWords(keyword: string): Promise<object> {
         Origin: BASE_URL,
       },
       data: {
-        room_id: `${roomId}`,
+        room_id: `${auth.roomId}`,
         keyword: keyword,
-        csrf_token: csrf,
-        csrf: csrf,
+        csrf_token: auth.csrf,
+        csrf: auth.csrf,
         visit_id: "",
       },
     },
+    context,
   );
 }
 
-export async function getContributionRank(): Promise<ContributionRank> {
-  const state = useConfigStore();
+export async function getContributionRank(
+  uid: number,
+  roomId: number,
+  wbi: WbiKeys,
+  context: RequestContext,
+): Promise<ContributionRank> {
   const query = encWbi(
     {
-      ruid: state.config.uid,
-      room_id: state.config.roomId,
+      ruid: uid,
+      room_id: roomId,
       page: 1,
       page_size: 100,
       type: "online_rank",
@@ -553,8 +663,8 @@ export async function getContributionRank(): Promise<ContributionRank> {
       platform: "web",
       web_location: 444.8,
     },
-    state.config.img_url,
-    state.config.sub_url,
+    wbi.imgKey,
+    wbi.subKey,
   );
   return request<ContributionRank>(
     BASE_URL,
@@ -565,5 +675,6 @@ export async function getContributionRank(): Promise<ContributionRank> {
         referer: "https://live.bilibili.com/",
       },
     },
+    context,
   );
 }

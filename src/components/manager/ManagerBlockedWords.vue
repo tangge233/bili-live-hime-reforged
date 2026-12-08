@@ -6,16 +6,18 @@ import {
   deleteBlockedWords,
   getBlockedWords,
 } from "@/api/live";
-
-type Status = "loading" | "error" | "empty" | "success";
+import {
+  useRequestContext,
+  useRoomAuth,
+} from "@/composables/useRequestContext";
 
 const toast = useToast();
 
-const state = ref<Status>("loading");
 const maxLimit = ref(0);
 const blockedWords = ref<string[]>([]);
 const blockedWordInput = ref("");
 const adding = ref(false);
+const state = ref<"loading" | "error" | "empty" | "success">("loading");
 
 function showError(error: unknown) {
   toast.add({
@@ -29,7 +31,10 @@ function showError(error: unknown) {
 async function fetchKeywords() {
   state.value = "loading";
   try {
-    const { keyword_list, max_limit } = await getBlockedWords();
+    const { keyword_list, max_limit } = await getBlockedWords(
+      useRoomAuth(),
+      useRequestContext(),
+    );
     blockedWords.value = keyword_list.map((item) => item.keyword);
     maxLimit.value = max_limit;
     state.value = blockedWords.value.length > 0 ? "success" : "empty";
@@ -51,7 +56,7 @@ async function addWord() {
 
   adding.value = true;
   try {
-    await addBlockedWords(word);
+    await addBlockedWords(word, useRoomAuth(), useRequestContext());
     blockedWords.value = [...blockedWords.value, word];
     blockedWordInput.value = "";
     state.value = "success";
@@ -64,7 +69,7 @@ async function addWord() {
 
 async function removeWord(word: string) {
   try {
-    await deleteBlockedWords(word);
+    await deleteBlockedWords(word, useRoomAuth(), useRequestContext());
     blockedWords.value = blockedWords.value.filter((item) => item !== word);
     if (blockedWords.value.length === 0) state.value = "empty";
   } catch (error) {

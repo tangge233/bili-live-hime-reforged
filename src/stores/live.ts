@@ -12,6 +12,10 @@ import {
   updateRoomArea,
   updateRoomTitle,
 } from "@/api/live";
+import {
+  useRequestContext,
+  useRoomAuth,
+} from "@/composables/useRequestContext";
 
 export const useLiveStore = defineStore("live", () => {
   const configStore = useConfigStore();
@@ -66,7 +70,11 @@ export const useLiveStore = defineStore("live", () => {
 
   async function saveTitle() {
     if (configStore.config.roomTitle.trim() === "") return;
-    await updateRoomTitle(configStore.config.roomTitle);
+    await updateRoomTitle(
+      configStore.config.roomTitle,
+      useRoomAuth(),
+      useRequestContext(),
+    );
     toast.add({
       title: "标题已更新",
       color: "success",
@@ -76,7 +84,11 @@ export const useLiveStore = defineStore("live", () => {
 
   async function saveArea() {
     if (configStore.config.areaId === "") return;
-    await updateRoomArea(configStore.config.areaId);
+    await updateRoomArea(
+      configStore.config.areaId,
+      useRoomAuth(),
+      useRequestContext(),
+    );
     toast.add({
       title: "分区已更新",
       color: "success",
@@ -89,12 +101,20 @@ export const useLiveStore = defineStore("live", () => {
 
     starting.value = true;
     try {
-      const version = await getLiveVersion();
-      await updateRoomTitle(configStore.config.roomTitle);
+      const context = useRequestContext();
+      const version = await getLiveVersion(context);
+      await updateRoomTitle(
+        configStore.config.roomTitle,
+        useRoomAuth(),
+        context,
+      );
 
       const result = await startLive(
         version.curr_version,
         String(version.build),
+        configStore.config.areaId,
+        useRoomAuth(),
+        context,
       );
 
       if (result.code === 60024) {
@@ -174,7 +194,7 @@ export const useLiveStore = defineStore("live", () => {
 
     stopping.value = true;
     try {
-      await stopLive();
+      await stopLive(useRoomAuth(), useRequestContext());
       configStore.updateConfig({ isOpenLive: false, streams: [] });
       void syncDanmakuWithLive(false);
       toast.add({

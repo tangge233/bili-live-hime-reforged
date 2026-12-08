@@ -89,26 +89,9 @@ export const useWsStore = defineStore("ws", () => {
   const regularMessages = ref<Comment[]>([]);
   const superChats = ref<Comment[]>([]);
   const watchedUser = ref(0);
-  const popularity = ref(0);
   const onlineCount = ref(0);
 
   const toast = useToast();
-
-  function setConnected(value: boolean) {
-    connected.value = value;
-  }
-
-  function setWatchedUser(value: number) {
-    watchedUser.value = value;
-  }
-
-  function setPopularity(value: number) {
-    popularity.value = value;
-  }
-
-  function setOnlineCount(value: number) {
-    onlineCount.value = value;
-  }
 
   function pushRegular(comment: Comment) {
     regularMessages.value = appendBounded(
@@ -118,16 +101,12 @@ export const useWsStore = defineStore("ws", () => {
     );
   }
 
-  function addMessage(message: Comment) {
-    if (message.type === "superchat") {
-      superChats.value = appendBounded(
-        superChats.value,
-        message,
-        MAX_SUPER_CHATS,
-      );
-    } else {
-      pushRegular(message);
-    }
+  function pushSuperChat(comment: Comment) {
+    superChats.value = appendBounded(
+      superChats.value,
+      comment,
+      MAX_SUPER_CHATS,
+    );
   }
 
   function resetMessages() {
@@ -149,7 +128,6 @@ export const useWsStore = defineStore("ws", () => {
     connecting.value = false;
     resetMessages();
     watchedUser.value = 0;
-    popularity.value = 0;
     onlineCount.value = 0;
   }
 
@@ -314,20 +292,16 @@ export const useWsStore = defineStore("ws", () => {
               break;
             }
 
-            superChats.value = appendBounded(
-              superChats.value,
-              {
-                id: createMessageId(),
-                uid: readUid(data.uid) ?? readUid(userInfo.uid),
-                username: readString(userInfo.uname),
-                avatar: readString(userInfo.face),
-                message: readString(data.message),
-                timestamp: new Date(),
-                amount: readNumber(data.price),
-                type: "superchat",
-              },
-              MAX_SUPER_CHATS,
-            );
+            pushSuperChat({
+              id: createMessageId(),
+              uid: readUid(data.uid) ?? readUid(userInfo.uid),
+              username: readString(userInfo.uname),
+              avatar: readString(userInfo.face),
+              message: readString(data.message),
+              timestamp: new Date(),
+              amount: readNumber(data.price),
+              type: "superchat",
+            });
 
             toast.add({
               title: `醒目留言 ¥${readNumber(data.price)}`,
@@ -431,17 +405,11 @@ export const useWsStore = defineStore("ws", () => {
     regularMessages,
     superChats,
     watchedUser,
-    popularity,
     onlineCount,
     initListeners,
     connect,
     disconnect,
     reset,
     clearMessages,
-    setConnected,
-    setWatchedUser,
-    setPopularity,
-    setOnlineCount,
-    addMessage,
   };
 });

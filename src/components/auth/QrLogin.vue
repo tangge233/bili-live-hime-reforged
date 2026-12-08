@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref } from "vue";
 import QrcodeVue from "qrcode.vue";
 import { getLoginQrcode, pollQrCodeStatus } from "@/api/passport";
+import { useRequestContext } from "@/composables/useRequestContext";
 
 type QRStatus =
   "loading" | "pending" | "scanned" | "confirmed" | "expired" | "error";
@@ -44,7 +45,7 @@ function startPolling() {
     polling = true;
 
     try {
-      const data = await pollQrCodeStatus(qrCodeKey.value);
+      const data = await pollQrCodeStatus(qrCodeKey.value, useRequestContext());
       if (data.code === 0) {
         status.value = "confirmed";
         stopTimers();
@@ -70,7 +71,7 @@ async function generateQRCode() {
   qrCodeKey.value = "";
 
   try {
-    const qrcode = await getLoginQrcode();
+    const qrcode = await getLoginQrcode(useRequestContext());
     qrCodeUrl.value = qrcode.url;
     qrCodeKey.value = qrcode.qrcode_key;
     status.value = "pending";

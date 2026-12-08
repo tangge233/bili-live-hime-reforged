@@ -9,6 +9,10 @@ import {
   deleteRoomAdmin,
   deleteSilentUser,
 } from "@/api/live";
+import {
+  useRequestContext,
+  useRoomAuth,
+} from "@/composables/useRequestContext";
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -54,7 +58,7 @@ async function runAction(
 function muteOneHour() {
   void runAction(
     "mute-1h",
-    () => addSilentUser(uid.value, "1"),
+    () => addSilentUser(uid.value, "1", useRoomAuth(), useRequestContext()),
     "已禁言 1 小时",
   );
 }
@@ -62,7 +66,7 @@ function muteOneHour() {
 function muteOneDay() {
   void runAction(
     "mute-24h",
-    () => addSilentUser(uid.value, "24"),
+    () => addSilentUser(uid.value, "24", useRoomAuth(), useRequestContext()),
     "已禁言 24 小时",
   );
 }
@@ -70,23 +74,31 @@ function muteOneDay() {
 function muteForever() {
   void runAction(
     "mute-forever",
-    () => addSilentUser(uid.value, "-1"),
+    () => addSilentUser(uid.value, "-1", useRoomAuth(), useRequestContext()),
     "已永久禁言",
   );
 }
 
 function unmute() {
-  void runAction("unmute", () => deleteSilentUser(uid.value), "已解除禁言");
+  void runAction(
+    "unmute",
+    () => deleteSilentUser(uid.value, useRoomAuth(), useRequestContext()),
+    "已解除禁言",
+  );
 }
 
 function makeAdmin() {
-  void runAction("admin", () => addRoomAdmin(uid.value), "已设为房管");
+  void runAction(
+    "admin",
+    () => addRoomAdmin(uid.value, useRoomAuth(), useRequestContext()),
+    "已设为房管",
+  );
 }
 
 function removeAdmin() {
   void runAction(
     "remove-admin",
-    () => deleteRoomAdmin(uid.value),
+    () => deleteRoomAdmin(uid.value, useRoomAuth(), useRequestContext()),
     "已撤销房管",
   );
 }
