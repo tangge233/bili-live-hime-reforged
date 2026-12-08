@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { PhysicalPosition } from "@tauri-apps/api/dpi";
 import { emit, listen } from "@tauri-apps/api/event";
 import { useToast } from "@nuxt/ui/composables";
 import { useConfigStore } from "@/stores/config";
@@ -10,10 +11,14 @@ import CommentItem from "@/components/comments/CommentItem.vue";
 import SuperChatItem from "@/components/comments/SuperChatItem.vue";
 import VirtualCommentList from "@/components/comments/VirtualCommentList.vue";
 import RankList from "@/components/comments/RankList.vue";
+import UserActionModal from "@/components/comments/UserActionModal.vue";
+import type { CommentUser } from "@/types/comment";
 
 type Feed = "comments" | "superchats" | "audience";
 
 const OPACITY_STORAGE_KEY = "comments-window-opacity";
+const POSITION_STORAGE_KEY = "comments-window-position";
+const LARGE_FONT_STORAGE_KEY = "comments-large-font";
 
 const configStore = useConfigStore();
 const wsStore = useWsStore();
@@ -21,11 +26,15 @@ const toast = useToast();
 
 const feed = ref<Feed>("comments");
 const autoScroll = ref(true);
+const largeFont = ref(localStorage.getItem(LARGE_FONT_STORAGE_KEY) === "1");
 const showOpacity = ref(false);
 const opacity = ref(readOpacity());
 const newMessage = ref("");
 const sending = ref(false);
 const visible = ref(false);
+const clickThrough = ref(false);
+const userActionsOpen = ref(false);
+const selectedUser = ref<CommentUser | null>(null);
 
 const attemptedCredentials = ref<string | null>(null);
 const ownsConnection = ref(false);
@@ -33,6 +42,7 @@ const ownsConnection = ref(false);
 const cleanupFns: Array<() => void> = [];
 let disposed = false;
 let credentialTimer: ReturnType<typeof setInterval> | null = null;
+let positionTimer: ReturnType<typeof setTimeout> | null = null;
 
 const rankActive = computed(() => feed.value === "audience");
 
@@ -65,6 +75,56 @@ function readOpacity() {
   return Number.isFinite(value) && value >= 0 && value <= 100 ? value : 80;
 }
 
+function readStoredPosition(): { x: number; y: number } | null {
+  const stored = localStorage.getItem(POSITION_STORAGE_KEY);
+  if (!stored) return null;
+
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    if (!isRecord(parsed)) return null;
+    if (
+      typeof parsed.x === "number" &&
+      Number.isFinite(parsed.x) &&
+      typeof parsed.y === "number" &&
+      Number.isFinite(parsed.y)
+    ) {
+      return { x: parsed.x, y: parsed.y };
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function setClickThrough(value: boolean) {
+  try {
+    await getCurrentWindow().setIgnoreCursorEvents(value);
+    clickThrough.value = value;
+    toast.add({
+      title: value ? "已开启鼠标穿透" : "已关闭鼠标穿透",
+      description: value ? "可在托盘菜单中关闭" : undefined,
+      color: value ? "info" : "success",
+      icon: "i-lucide-mouse-pointer-2",
+    });
+  } catch (error) {
+    toast.add({
+      title: "切换鼠标穿透失败",
+      description: error instanceof Error ? error.message : String(error),
+      color: "error",
+      icon: "i-lucide-circle-alert",
+    });
+  }
+}
+
+function toggleClickThrough() {
+  void setClickThrough(!clickThrough.value);
+}
+
 function addCleanup(fn: () => void) {
   if (disposed) {
     fn();
@@ -74,6 +134,15 @@ function addCleanup(fn: () => void) {
 }
 
 async function dockCommentsWindow() {
+  if (clickThrough.value) {
+    clickThrough.value = false;
+    try {
+      await getCurrentWindow().setIgnoreCursorEvents(false);
+    } catch (error) {
+      console.error("Failed to disable click-through:", error);
+    }
+  }
+
   await emit("comments-window-visibility", false);
   await emit("comments-window-docked");
   await getCurrentWindow().hide();
@@ -118,10 +187,9 @@ watch(
   () => {
     connectIfPossible();
 
-    if (visible.value && wsStore.connected) {
-      ownsConnection.value = true;
-    }
-
+    // Only disconnect connections this window opened itself. The main window
+    // may already own the shared backend connection; hiding the floating
+    // window must not tear that connection down.
     if (!visible.value && ownsConnection.value) {
       attemptedCredentials.value = null;
       if (wsStore.connected || wsStore.connecting) {
@@ -135,6 +203,10 @@ watch(
 
 watch(opacity, (value) => {
   localStorage.setItem(OPACITY_STORAGE_KEY, String(value));
+});
+
+watch(largeFont, (value) => {
+  localStorage.setItem(LARGE_FONT_STORAGE_KEY, value ? "1" : "0");
 });
 
 async function send() {
@@ -162,6 +234,11 @@ function onInputEnter(event: KeyboardEvent) {
   void send();
 }
 
+function openUserActions(user: CommentUser) {
+  selectedUser.value = user;
+  userActionsOpen.value = true;
+}
+
 onMounted(async () => {
   document.body.classList.add("floating-window");
 
@@ -172,11 +249,46 @@ onMounted(async () => {
     console.error("Failed to query comments window visibility:", error);
   }
 
+  const storedPosition = readStoredPosition();
+  if (storedPosition) {
+    try {
+      await getCurrentWindow().setPosition(
+        new PhysicalPosition(storedPosition.x, storedPosition.y),
+      );
+    } catch (error) {
+      console.error("Failed to restore comments window position:", error);
+    }
+  }
+
   addCleanup(
     await listen<boolean>("comments-window-visibility", (event) => {
       visible.value = event.payload;
     }),
   );
+
+  addCleanup(await listen("tray-toggle-click-through", toggleClickThrough));
+
+  addCleanup(
+    await listen("comments-position-reset", () => {
+      localStorage.removeItem(POSITION_STORAGE_KEY);
+    }),
+  );
+
+  addCleanup(
+    await getCurrentWindow().onMoved(({ payload }) => {
+      if (positionTimer) clearTimeout(positionTimer);
+      positionTimer = setTimeout(() => {
+        localStorage.setItem(
+          POSITION_STORAGE_KEY,
+          JSON.stringify({ x: payload.x, y: payload.y }),
+        );
+      }, 300);
+    }),
+  );
+
+  addCleanup(() => {
+    if (positionTimer) clearTimeout(positionTimer);
+  });
 
   addCleanup(
     await getCurrentWindow().onCloseRequested((event) => {
@@ -238,9 +350,25 @@ onUnmounted(() => {
               : "等待直播间"
         }}
       </span>
+      <span
+        v-if="clickThrough"
+        class="shrink-0 rounded bg-primary/10 px-1 text-[8px] font-semibold text-primary">
+        穿透
+      </span>
 
       <div class="ml-auto flex items-center gap-0.5">
-        <UTooltip text="调整透明度">
+        <UTooltip text="鼠标穿透（托盘菜单关闭）">
+          <UButton
+            color="neutral"
+            :variant="clickThrough ? 'soft' : 'ghost'"
+            size="xs"
+            square
+            icon="i-lucide-mouse-pointer-2"
+            aria-label="鼠标穿透"
+            :class="clickThrough ? 'text-primary' : 'text-muted'"
+            @click="toggleClickThrough" />
+        </UTooltip>
+        <UTooltip text="显示设置">
           <UButton
             color="neutral"
             :variant="showOpacity ? 'soft' : 'ghost'"
@@ -289,6 +417,13 @@ onUnmounted(() => {
         :max="100"
         :step="5"
         aria-label="悬浮窗透明度" />
+
+      <USeparator class="my-3" />
+
+      <div class="flex items-center justify-between text-[11px]">
+        <span>大字号</span>
+        <USwitch v-model="largeFont" size="sm" />
+      </div>
     </div>
 
     <div class="shrink-0 border-b border-default/60 bg-elevated/20 p-1">
@@ -317,7 +452,7 @@ onUnmounted(() => {
           :auto-scroll="autoScroll"
           :estimate-size="72">
           <template #default="{ item }">
-            <SuperChatItem :comment="item" />
+            <SuperChatItem :comment="item" @select-user="openUserActions" />
           </template>
         </VirtualCommentList>
         <div
@@ -337,7 +472,11 @@ onUnmounted(() => {
           :auto-scroll="autoScroll"
           :estimate-size="44">
           <template #default="{ item }">
-            <CommentItem :comment="item" dense />
+            <CommentItem
+              :comment="item"
+              dense
+              :large="largeFont"
+              @select-user="openUserActions" />
           </template>
         </VirtualCommentList>
         <div
@@ -372,5 +511,7 @@ onUnmounted(() => {
         :disabled="!newMessage.trim()"
         @click="send" />
     </div>
+
+    <UserActionModal v-model:open="userActionsOpen" :user="selectedUser" />
   </div>
 </template>

@@ -24,8 +24,9 @@ tauri-build = { version = "2", features = [] }
 # `devtools` is intentionally not a hard dependency: Tauri enables devtools
 # automatically on debug builds, while release builds must not ship a web
 # inspector. Opt in explicitly with `cargo build --features devtools`.
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
+tauri-plugin-global-shortcut = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-http = { version = "2", features = ["unsafe-headers"] }
@@ -37,6 +38,17 @@ tokio = { version = "1.44.2", features = ["full"] }
 tokio-util = { version = "0.7", features = ["codec"] }
 bytes = "1"
 futures = "0.3"
+
+# jemalloc is available on every platform we ship except MSVC, where the
+# system allocator is used instead.
+[target.'cfg(not(target_env = "msvc"))'.dependencies]
+tikv-jemallocator = "0.6"
+
+# Used to probe for the AppIndicator runtime before creating a tray icon.
+# Without the shared library libappindicator panics, which would abort the
+# release build because panics are configured to abort.
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.9"
 
 [profile.release]
 lto = true

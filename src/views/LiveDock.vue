@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { emit, listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useToast } from "@nuxt/ui/composables";
 import QrcodeVue from "qrcode.vue";
@@ -12,7 +13,10 @@ import StreamSettingsSlideover from "@/components/StreamSettingsSlideover.vue";
 import SettingsSlideover from "@/components/SettingsSlideover.vue";
 import AccountSlideover from "@/components/AccountSlideover.vue";
 import ManagerSlideover from "@/components/ManagerSlideover.vue";
+import { useConfigStore } from "@/stores/config";
 import { useLiveStore } from "@/stores/live";
+import { useRelayStore } from "@/stores/relay";
+import { getRoomInfo } from "@/api/live";
 
 type Panel = "account" | "manager" | "settings";
 
@@ -20,7 +24,9 @@ defineEmits<{
   logout: [];
 }>();
 
+const configStore = useConfigStore();
 const liveStore = useLiveStore();
+const relayStore = useRelayStore();
 const toast = useToast();
 
 const activePanel = ref<Panel | null>(null);
@@ -44,8 +50,12 @@ const settingsOpen = panelModel("settings");
 const accountOpen = panelModel("account");
 const managerOpen = panelModel("manager");
 
-let disposeDocked: (() => void) | undefined;
+let disposeListeners: Array<() => void> = [];
 let disposed = false;
+let statusTimer: ReturnType<typeof setInterval> | null = null;
+let statusPolling = false;
+let liveStateChangedAt = 0;
+let relaySyncTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function getCommentsWindow() {
   return WebviewWindow.getByLabel("comments");
@@ -96,14 +106,131 @@ function openPanel(panel: Panel) {
   activePanel.value = activePanel.value === panel ? null : panel;
 }
 
-onMounted(async () => {
-  const dispose = await listen("comments-window-docked", () => {
-    commentsDetached.value = false;
-  });
-  if (disposed) {
-    dispose();
+watch(
+  () => [
+    configStore.config.relayEnabled,
+    configStore.config.relayPort,
+    configStore.config.relayStreamKey,
+  ],
+  () => {
+    if (relaySyncTimer) clearTimeout(relaySyncTimer);
+    relaySyncTimer = setTimeout(() => {
+      void relayStore.sync();
+    }, 800);
+  },
+);
+
+watch(
+  () => configStore.config.isOpenLive,
+  () => {
+    liveStateChangedAt = Date.now();
+  },
+  { immediate: true },
+);
+
+async function pollLiveStatus() {
+  if (statusPolling || liveStore.starting || liveStore.stopping) return;
+  if (!configStore.config.roomId) return;
+  if (Date.now() - liveStateChangedAt < 30_000) return;
+
+  statusPolling = true;
+  try {
+    const info = await getRoomInfo(configStore.config.roomId);
+    const isLive = info.live_status === 1;
+    if (isLive === configStore.config.isOpenLive) return;
+
+    if (isLive) {
+      configStore.updateConfig({
+        isOpenLive: true,
+        roomTitle:
+          typeof info.title === "string"
+            ? info.title
+            : configStore.config.roomTitle,
+        categoryId: info.parent_area_id
+          ? String(info.parent_area_id)
+          : configStore.config.categoryId,
+        areaId: info.area_id ? String(info.area_id) : configStore.config.areaId,
+      });
+      toast.add({
+        title: "检测到直播已开始",
+        description: "直播状态已与哔哩哔哩同步",
+        color: "success",
+        icon: "i-lucide-radio",
+      });
+    } else {
+      configStore.updateConfig({ isOpenLive: false, streams: [] });
+      toast.add({
+        title: "直播已结束",
+        description: "直播状态已与哔哩哔哩同步",
+        color: "info",
+        icon: "i-lucide-square",
+      });
+    }
+  } catch (error) {
+    console.error("Failed to poll live status:", error);
+  } finally {
+    statusPolling = false;
+  }
+}
+
+function retryStartStream() {
+  liveStore.qrOpen = false;
+  void liveStore.startStream();
+}
+
+function toggleCommentsWindow() {
+  if (commentsDetached.value) {
+    void dockCommentsWindow();
   } else {
-    disposeDocked = dispose;
+    void showCommentsWindow();
+  }
+}
+
+function revealMainWindow() {
+  const window = getCurrentWindow();
+  void window.show();
+  void window.setFocus();
+}
+
+function toggleLive() {
+  // Tray/shortcut actions may run while the main window is hidden. Bring it
+  // back first so confirmation dialogs, QR codes and errors stay visible.
+  revealMainWindow();
+
+  if (configStore.config.isOpenLive) {
+    liveStore.requestStopStream();
+    return;
+  }
+
+  if (!liveStore.canStart) {
+    toast.add({
+      title: "无法开播",
+      description: "请先在开播设置中填写标题与分区",
+      color: "warning",
+      icon: "i-lucide-clock",
+    });
+    return;
+  }
+
+  void liveStore.startStream();
+}
+
+onMounted(async () => {
+  const disposers = await Promise.all([
+    listen("comments-window-docked", () => {
+      commentsDetached.value = false;
+    }),
+    listen("tray-toggle-comments", toggleCommentsWindow),
+    listen("tray-toggle-live", toggleLive),
+    listen("shortcut-toggle-comments", toggleCommentsWindow),
+    listen("shortcut-toggle-live", toggleLive),
+    relayStore.initListeners(),
+  ]);
+
+  if (disposed) {
+    disposers.forEach((dispose) => dispose());
+  } else {
+    disposeListeners = disposers;
   }
 
   try {
@@ -114,11 +241,22 @@ onMounted(async () => {
   } catch (error) {
     console.error("Failed to query comments window visibility:", error);
   }
+
+  if (disposed) return;
+
+  statusTimer = setInterval(() => {
+    void pollLiveStatus();
+  }, 60_000);
+
+  void relayStore.sync();
 });
 
 onUnmounted(() => {
   disposed = true;
-  disposeDocked?.();
+  disposeListeners.forEach((dispose) => dispose());
+  if (statusTimer) clearInterval(statusTimer);
+  if (relaySyncTimer) clearTimeout(relaySyncTimer);
+  void relayStore.stop();
 });
 </script>
 
@@ -154,7 +292,7 @@ onUnmounted(() => {
     <UModal
       v-model:open="liveStore.qrOpen"
       title="开播验证"
-      description="本次开播需要身份验证，请使用哔哩哔哩 App 扫码完成验证。扫码完成后，请关闭此对话框。"
+      description="本次开播需要身份验证，请使用哔哩哔哩 App 扫码完成验证，然后点击「重新开播」。"
       :ui="{ content: 'max-w-xs' }">
       <template #body>
         <div class="flex justify-center">
@@ -169,12 +307,47 @@ onUnmounted(() => {
         </div>
       </template>
       <template #footer>
-        <UButton
-          color="neutral"
-          variant="outline"
-          size="sm"
-          label="关闭"
-          @click="liveStore.qrOpen = false" />
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            label="关闭"
+            @click="liveStore.qrOpen = false" />
+          <UButton
+            size="sm"
+            icon="i-lucide-refresh-cw"
+            label="重新开播"
+            :loading="liveStore.starting"
+            @click="retryStartStream" />
+        </div>
+      </template>
+    </UModal>
+
+    <UModal
+      v-model:open="liveStore.stopConfirmOpen"
+      title="停止直播"
+      description="停止后观众将无法继续观看当前直播。">
+      <template #body>
+        <p class="text-sm text-muted">确认要停止当前直播吗？</p>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-end gap-2">
+          <UButton
+            color="neutral"
+            variant="outline"
+            size="sm"
+            label="取消"
+            :disabled="liveStore.stopping"
+            @click="liveStore.stopConfirmOpen = false" />
+          <UButton
+            color="error"
+            size="sm"
+            icon="i-lucide-square"
+            label="停止直播"
+            :loading="liveStore.stopping"
+            @click="liveStore.stopStream" />
+        </div>
       </template>
     </UModal>
   </div>

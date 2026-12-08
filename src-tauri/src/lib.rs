@@ -1,15 +1,27 @@
 mod commands;
 mod connection;
+mod relay;
 mod storage;
 mod utils;
 
+#[cfg(not(target_env = "msvc"))]
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 use crate::commands::{
     clear_app_secrets, comment_connect, comment_disconnect, comment_is_connected, load_app_config,
-    load_app_secrets, save_app_config, save_app_secrets,
+    load_app_secrets, relay_abort, relay_set_target, relay_start, relay_stop, save_app_config,
+    save_app_secrets,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::{Manager, PhysicalPosition, RunEvent, WindowEvent};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager, PhysicalPosition, RunEvent, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tokio::sync::Mutex;
+
+static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);
 
 pub struct ConnectionState {
     handle: Option<tokio::task::JoinHandle<()>>,
@@ -17,36 +29,214 @@ pub struct ConnectionState {
 
 pub type AppState = Arc<Mutex<ConnectionState>>;
 
+fn should_minimize_to_tray(app: &tauri::AppHandle) -> bool {
+    storage::load_config(app)
+        .ok()
+        .flatten()
+        .and_then(|contents| serde_json::from_str::<serde_json::Value>(&contents).ok())
+        .and_then(|value| value.get("closeToTray")?.as_bool())
+        .unwrap_or(true)
+}
+
+#[cfg(target_os = "linux")]
+fn tray_backend_available() -> bool {
+    [
+        "libayatana-appindicator3.so.1",
+        "libappindicator3.so.1",
+        "libayatana-appindicator3.so",
+        "libappindicator3.so",
+    ]
+    .iter()
+    .copied()
+    .any(|name| {
+        // SAFETY: loading a library only runs its initializers; the handle is
+        // dropped immediately and no foreign symbol is called here.
+        unsafe { libloading::Library::new(name).is_ok() }
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn tray_backend_available() -> bool {
+    true
+}
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn position_comments_window(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window("comments") else {
+        return Ok(());
+    };
+    let Some(monitor) = window.primary_monitor()? else {
+        return Ok(());
+    };
+
+    let monitor_position = monitor.position();
+    let monitor_size = monitor.size();
+    let window_size = window.outer_size()?;
+    let margin = 20_i32;
+    let available_width = monitor_size.width.saturating_sub(window_size.width) as i32;
+    let x = monitor_position.x + (available_width - margin).max(0);
+    let y = monitor_position.y + margin;
+
+    window.set_position(PhysicalPosition::new(x, y))
+}
+
+fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
+    if !tray_backend_available() {
+        eprintln!("Tray backend is unavailable; disabling tray and close-to-tray");
+        return Ok(());
+    }
+
+    let show = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+    let toggle_comments = MenuItem::with_id(
+        app,
+        "toggle-comments",
+        "显示 / 隐藏弹幕窗",
+        true,
+        None::<&str>,
+    )?;
+    let reset_comments_position = MenuItem::with_id(
+        app,
+        "reset-comments-position",
+        "重置弹幕窗位置",
+        true,
+        None::<&str>,
+    )?;
+    let toggle_click_through = MenuItem::with_id(
+        app,
+        "toggle-click-through",
+        "切换弹幕鼠标穿透",
+        true,
+        None::<&str>,
+    )?;
+    let toggle_live = MenuItem::with_id(app, "toggle-live", "开始 / 停止直播", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &show,
+            &toggle_comments,
+            &reset_comments_position,
+            &toggle_click_through,
+            &toggle_live,
+            &quit,
+        ],
+    )?;
+
+    let mut builder = TrayIconBuilder::with_id("main-tray")
+        .menu(&menu)
+        .tooltip("哔哩哔哩直播姬（仮）")
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => show_main_window(app),
+            "toggle-comments" => {
+                let _ = app.emit("tray-toggle-comments", ());
+            }
+            "reset-comments-position" => {
+                let _ = position_comments_window(app);
+                let _ = app.emit("comments-position-reset", ());
+            }
+            "toggle-click-through" => {
+                let _ = app.emit("tray-toggle-click-through", ());
+            }
+            "toggle-live" => {
+                let _ = app.emit("tray-toggle-live", ());
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+
+    match builder.build(app) {
+        Ok(_) => TRAY_AVAILABLE.store(true, Ordering::Relaxed),
+        Err(error) => eprintln!("Failed to create tray icon: {error}"),
+    }
+
+    Ok(())
+}
+
+fn setup_global_shortcuts(app: &tauri::App) {
+    if let Err(error) =
+        app.global_shortcut()
+            .on_shortcut("CommandOrControl+Shift+H", |app, _shortcut, event| {
+                if event.state == ShortcutState::Pressed {
+                    let _ = app.emit("shortcut-toggle-comments", ());
+                }
+            })
+    {
+        eprintln!("Failed to register comments shortcut: {error}");
+    }
+
+    if let Err(error) =
+        app.global_shortcut()
+            .on_shortcut("CommandOrControl+Shift+L", |app, _shortcut, event| {
+                if event.state == ShortcutState::Pressed {
+                    let _ = app.emit("shortcut-toggle-live", ());
+                }
+            })
+    {
+        eprintln!("Failed to register live shortcut: {error}");
+    }
+
+    if let Err(error) =
+        app.global_shortcut()
+            .on_shortcut("CommandOrControl+Shift+M", |app, _shortcut, event| {
+                if event.state == ShortcutState::Pressed {
+                    show_main_window(app);
+                }
+            })
+    {
+        eprintln!("Failed to register show-window shortcut: {error}");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .manage(AppState::new(Mutex::new(ConnectionState { handle: None })))
+        .manage(Arc::new(Mutex::new(relay::RelayState::default())))
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             // Create the config directory in Rust so the WebView does not need
             // broad filesystem permissions.
             storage::ensure_config_dir(app.handle()).map_err(std::io::Error::other)?;
 
-            if let Some(window) = app.get_webview_window("comments") {
-                if let Some(monitor) = window.primary_monitor()? {
-                    let monitor_position = monitor.position();
-                    let monitor_size = monitor.size();
-                    let window_size = window.outer_size()?;
-                    let margin = 20_i32;
-                    let available_width =
-                        monitor_size.width.saturating_sub(window_size.width) as i32;
-                    let x = monitor_position.x + (available_width - margin).max(0);
-                    let y = monitor_position.y + margin;
-                    window.set_position(PhysicalPosition::new(x, y))?;
-                }
-            }
+            setup_tray(app)?;
+            setup_global_shortcuts(app);
+
+            position_comments_window(app.handle())?;
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             comment_connect,
             comment_disconnect,
             comment_is_connected,
+            relay_start,
+            relay_stop,
+            relay_set_target,
+            relay_abort,
             load_app_config,
             save_app_config,
             load_app_secrets,
@@ -59,14 +249,24 @@ pub fn run() {
     app.run(move |_app_handle, _event| match &_event {
         RunEvent::WindowEvent {
             label,
-            event: WindowEvent::CloseRequested { .. },
+            event: WindowEvent::CloseRequested { api, .. },
             ..
         } if label == "main" => {
-            _app_handle.exit(0);
+            if TRAY_AVAILABLE.load(Ordering::Relaxed) && should_minimize_to_tray(_app_handle) {
+                api.prevent_close();
+                if let Some(window) = _app_handle.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+            } else {
+                _app_handle.exit(0);
+            }
         }
         RunEvent::ExitRequested { .. } => {
             let app_state = _app_handle.state::<AppState>();
+            let relay_state = _app_handle.state::<relay::RelayAppState>();
             tauri::async_runtime::block_on(async {
+                relay::stop(relay_state.inner()).await;
+
                 let mut conn_state = app_state.lock().await;
                 if let Some(handle) = conn_state.handle.take() {
                     handle.abort();

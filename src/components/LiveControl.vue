@@ -2,6 +2,8 @@
 import { computed } from "vue";
 import { useConfigStore } from "@/stores/config";
 import { useLiveStore } from "@/stores/live";
+import { useRelayStore } from "@/stores/relay";
+import { streamSecurityLabel } from "@/lib/stream";
 
 const emit = defineEmits<{
   "open-settings": [];
@@ -9,9 +11,14 @@ const emit = defineEmits<{
 
 const configStore = useConfigStore();
 const liveStore = useLiveStore();
+const relayStore = useRelayStore();
 
 const config = computed(() => configStore.config);
 const isLive = computed(() => config.value.isOpenLive);
+const activeStreamSecurity = computed(() => {
+  const stream = liveStore.activeStream;
+  return stream ? streamSecurityLabel(stream) : null;
+});
 
 const areaName = computed(() => {
   for (const parent of config.value.areaList) {
@@ -57,18 +64,6 @@ const needsSetup = computed(
           <span class="truncate">{{ areaName }}</span>
         </div>
       </div>
-
-      <UTooltip text="开播设置">
-        <UButton
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          square
-          icon="i-lucide-sliders-horizontal"
-          aria-label="开播设置"
-          class="shrink-0 text-muted"
-          @click="emit('open-settings')" />
-      </UTooltip>
     </div>
 
     <div class="mt-2 flex gap-1.5">
@@ -89,7 +84,7 @@ const needsSetup = computed(
         icon="i-lucide-square"
         label="停止直播"
         :loading="liveStore.stopping"
-        @click="liveStore.stopStream" />
+        @click="liveStore.requestStopStream" />
 
       <UButton
         color="neutral"
@@ -105,6 +100,11 @@ const needsSetup = computed(
       v-if="isLive && liveStore.activeStream"
       class="mt-1.5 flex items-center gap-1.5 rounded-md bg-muted/70 px-2 py-1">
       <UIcon name="i-lucide-key-round" class="size-3 shrink-0 text-warning" />
+      <span
+        v-if="activeStreamSecurity"
+        class="shrink-0 rounded bg-success/10 px-1 text-[8px] font-bold text-success">
+        {{ activeStreamSecurity }}
+      </span>
       <span class="min-w-0 flex-1 truncate font-mono text-[9px] text-muted">
         {{ liveStore.activeStream.address }}
       </span>
@@ -119,6 +119,15 @@ const needsSetup = computed(
         @click="
           liveStore.copy(liveStore.activeStream.address, '推流地址已复制')
         " />
+    </div>
+
+    <div
+      v-if="relayStore.enabled"
+      class="mt-1 flex items-center gap-1.5 text-[9px] text-muted">
+      <span
+        class="size-1 shrink-0 rounded-full"
+        :class="relayStore.phaseDotClass" />
+      <span>OBS 转发：{{ relayStore.phaseText }}</span>
     </div>
 
     <p v-if="needsSetup" class="mt-1.5 text-[10px] text-dimmed">

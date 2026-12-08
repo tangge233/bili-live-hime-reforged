@@ -51,6 +51,16 @@ function readNullableString(
   return typeof value === "string" ? value.slice(0, maxLength) : null;
 }
 
+// Area ids arrive as numbers for parent areas and as strings for child
+// areas. Accept both forms so persisted selections are not silently dropped.
+function readIdentifier(value: unknown, maxLength = 64): string {
+  if (typeof value === "string") return value.slice(0, maxLength).trim();
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(Math.trunc(value));
+  }
+  return "";
+}
+
 function readNumber(
   value: unknown,
   fallback: number,
@@ -66,6 +76,13 @@ function readNumber(
 
 function readBoolean(value: unknown, fallback = false): boolean {
   return typeof value === "boolean" ? value : fallback;
+}
+
+// The relay passes the key to ffmpeg as part of a local RTMP URL, so only
+// characters that are safe in a URL path segment are accepted.
+function readRelayKey(value: unknown): string {
+  const key = readString(value, "", 64).replace(/[^A-Za-z0-9_-]/g, "");
+  return key || DEFAULT_CONFIG.relayStreamKey;
 }
 
 function parseJsonObject(value: string | null): Record<string, unknown> | null {
@@ -128,7 +145,7 @@ function sanitizeStreams(value: unknown): Stream[] {
 function sanitizeArea(value: unknown): Area | null {
   if (!isRecord(value)) return null;
 
-  const id = readString(value.id, "", 64);
+  const id = readIdentifier(value.id);
   const name = readString(value.name, "", 512);
   if (!id || !name) return null;
 
@@ -175,7 +192,7 @@ function sanitizeAreaList(value: unknown): ParentArea[] {
   for (const item of value.slice(0, MAX_PARENT_AREAS)) {
     if (!isRecord(item)) continue;
 
-    const id = readString(item.id, "", 64);
+    const id = readIdentifier(item.id);
     const name = readString(item.name, "", 512);
     if (!id || !name) continue;
 
@@ -194,20 +211,58 @@ function sanitizeAreaList(value: unknown): ParentArea[] {
 
 function sanitizePublicConfig(value: unknown): PublicConfig {
   const source = isRecord(value) ? value : {};
+  const areaList = sanitizeAreaList(source.areaList);
+  const areaId = readIdentifier(source.areaId);
+  let categoryId = readIdentifier(source.categoryId);
+
+  // Older versions stored the numeric parent area id in categoryId, which
+  // sanitized to an empty string on load while areaId survived. Rebuild the
+  // category from the selected child area so the choice survives a restart.
+  if (!categoryId && areaId) {
+    const parent = areaList.find((item) =>
+      item.list.some((area) => area.id === areaId),
+    );
+    if (parent) categoryId = parent.id;
+  }
 
   return {
-    areaList: sanitizeAreaList(source.areaList),
+    areaList,
     theme: source.theme === "dark" ? "dark" : "light",
     uid: Math.trunc(readNumber(source.uid, DEFAULT_CONFIG.uid)),
     avatar: readNullableString(source.avatar),
     username: readNullableString(source.username),
     roomId: Math.trunc(readNumber(source.roomId, DEFAULT_CONFIG.roomId)),
     roomTitle: readString(source.roomTitle),
-    categoryId: readString(source.categoryId, "", 64),
-    areaId: readString(source.areaId, "", 64),
+    categoryId,
+    areaId,
     img_url: readString(source.img_url, "", 512),
     sub_url: readString(source.sub_url, "", 512),
     isOpenLive: readBoolean(source.isOpenLive),
+    danmakuSyncWithLive: readBoolean(
+      source.danmakuSyncWithLive,
+      DEFAULT_CONFIG.danmakuSyncWithLive,
+    ),
+    danmakuAutoConnectOnStart: readBoolean(
+      source.danmakuAutoConnectOnStart,
+      DEFAULT_CONFIG.danmakuAutoConnectOnStart,
+    ),
+    closeToTray: readBoolean(source.closeToTray, DEFAULT_CONFIG.closeToTray),
+    relayEnabled: readBoolean(source.relayEnabled, DEFAULT_CONFIG.relayEnabled),
+    relayPort: Math.trunc(
+      readNumber(source.relayPort, DEFAULT_CONFIG.relayPort, {
+        min: 1024,
+        max: 65535,
+      }),
+    ),
+    relayStreamKey: readRelayKey(source.relayStreamKey),
+    relayAutoStartLive: readBoolean(
+      source.relayAutoStartLive,
+      DEFAULT_CONFIG.relayAutoStartLive,
+    ),
+    relayAutoStopLive: readBoolean(
+      source.relayAutoStopLive,
+      DEFAULT_CONFIG.relayAutoStopLive,
+    ),
   };
 }
 
@@ -240,6 +295,14 @@ function splitConfig(config: AppConfig): {
       img_url: config.img_url,
       sub_url: config.sub_url,
       isOpenLive: config.isOpenLive,
+      danmakuSyncWithLive: config.danmakuSyncWithLive,
+      danmakuAutoConnectOnStart: config.danmakuAutoConnectOnStart,
+      closeToTray: config.closeToTray,
+      relayEnabled: config.relayEnabled,
+      relayPort: config.relayPort,
+      relayStreamKey: config.relayStreamKey,
+      relayAutoStartLive: config.relayAutoStartLive,
+      relayAutoStopLive: config.relayAutoStopLive,
     },
     secrets: {
       cookies: config.cookies,

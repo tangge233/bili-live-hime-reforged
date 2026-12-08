@@ -1,5 +1,6 @@
 export interface Comment {
   id: string;
+  uid?: number;
   username: string;
   avatar?: string;
   message: string;
@@ -9,4 +10,10 @@ export interface Comment {
   giftName?: string;
   giftCount?: number;
   amount?: number;
+}
+
+export interface CommentUser {
+  uid: number;
+  username: string;
+  avatar?: string;
 }

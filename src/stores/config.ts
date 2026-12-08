@@ -13,6 +13,14 @@ function createEmptyAuthConfig(config: AppConfig): AppConfig {
     // them across logout instead of resetting the user's preferences.
     areaList: config.areaList,
     theme: config.theme,
+    danmakuSyncWithLive: config.danmakuSyncWithLive,
+    danmakuAutoConnectOnStart: config.danmakuAutoConnectOnStart,
+    closeToTray: config.closeToTray,
+    relayEnabled: config.relayEnabled,
+    relayPort: config.relayPort,
+    relayStreamKey: config.relayStreamKey,
+    relayAutoStartLive: config.relayAutoStartLive,
+    relayAutoStopLive: config.relayAutoStopLive,
   };
 }
 

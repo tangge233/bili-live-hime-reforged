@@ -1,5 +1,5 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager};
 
 const CONFIG_FILENAME: &str = "app-config.json";
 const SECRETS_FILENAME: &str = "app-secrets.json";
-const MAX_CONFIG_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_CONFIG_BYTES: usize = 2 * 1024 * 1024;
 
 const KEYRING_SERVICE: &str = "com.rsplwe.bili-live-hime";
 const KEYRING_USER: &str = "app-secrets";
@@ -52,11 +52,30 @@ fn read_optional(path: &Path) -> Result<Option<String>, String> {
         let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
     }
 
-    match fs::read_to_string(path) {
-        Ok(contents) => Ok(Some(contents)),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("failed to read {}: {error}", path.display())),
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("failed to open {}: {error}", path.display())),
+    };
+
+    // Never trust a file on disk to stay within the write limit: a corrupted
+    // or replaced file must not be able to force an unbounded allocation.
+    let mut bytes = Vec::with_capacity(16 * 1024);
+    file.take(MAX_CONFIG_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("failed to read {}: {error}", path.display()))?;
+
+    if bytes.len() > MAX_CONFIG_BYTES {
+        return Err(format!(
+            "refusing to read more than {} bytes from {}",
+            MAX_CONFIG_BYTES,
+            path.display()
+        ));
     }
+
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| format!("{} is not valid UTF-8", path.display()))
 }
 
 fn remove_file_if_exists(path: &Path) -> Result<(), String> {
@@ -327,6 +346,15 @@ mod tests {
 
         assert!(write_private_atomic(&path, &oversized).is_err());
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn refuses_oversized_file_on_read() {
+        let dir = TempDir::new();
+        let path = dir.0.join(CONFIG_FILENAME);
+        fs::write(&path, "x".repeat(MAX_CONFIG_BYTES + 1)).unwrap();
+
+        assert!(read_optional(&path).is_err());
     }
 
     #[test]

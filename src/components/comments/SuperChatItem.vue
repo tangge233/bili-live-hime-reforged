@@ -1,8 +1,23 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { Comment } from "@/types/comment";
+import type { Comment, CommentUser } from "@/types/comment";
 
 const props = defineProps<{ comment: Comment }>();
+
+const emit = defineEmits<{
+  "select-user": [user: CommentUser];
+}>();
+
+const canSelectUser = computed(() => Boolean(props.comment.uid));
+
+function selectUser() {
+  if (!props.comment.uid) return;
+  emit("select-user", {
+    uid: props.comment.uid,
+    username: props.comment.username,
+    avatar: props.comment.avatar,
+  });
+}
 
 const time = computed(() =>
   props.comment.timestamp.toLocaleTimeString([], {
@@ -39,9 +54,13 @@ const amountColor = computed(() => {
         :alt="comment.username"
         size="2xs"
         class="shrink-0" />
-      <span class="min-w-0 flex-1 truncate text-[11px] font-semibold">
+      <button
+        type="button"
+        class="min-w-0 flex-1 truncate text-left text-[11px] font-semibold hover:underline disabled:cursor-default disabled:no-underline"
+        :disabled="!canSelectUser"
+        @click="selectUser">
         {{ comment.username }}
-      </span>
+      </button>
       <UBadge
         color="neutral"
         variant="solid"

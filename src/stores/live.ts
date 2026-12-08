@@ -2,6 +2,8 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { useToast } from "@nuxt/ui/composables";
 import { useConfigStore } from "@/stores/config";
+import { useWsStore } from "@/stores/ws";
+import { sortStreamsBySecurity } from "@/lib/stream";
 import type { Stream } from "@/types/config";
 import {
   getLiveVersion,
@@ -13,10 +15,12 @@ import {
 
 export const useLiveStore = defineStore("live", () => {
   const configStore = useConfigStore();
+  const wsStore = useWsStore();
   const toast = useToast();
 
   const starting = ref(false);
   const stopping = ref(false);
+  const stopConfirmOpen = ref(false);
   const qrOpen = ref(false);
   const qrUrl = ref("");
 
@@ -31,8 +35,24 @@ export const useLiveStore = defineStore("live", () => {
   });
 
   const activeStream = computed<Stream | undefined>(
-    () => configStore.config.streams[0],
+    () => sortStreamsBySecurity(configStore.config.streams)[0],
   );
+
+  async function syncDanmakuWithLive(shouldConnect: boolean) {
+    if (!configStore.config.danmakuSyncWithLive) return;
+
+    const { uid, roomId, roomToken } = configStore.config;
+    if (shouldConnect) {
+      if (wsStore.connected || wsStore.connecting) return;
+      if (!uid || !roomId || !roomToken) return;
+      await wsStore.connect(uid, roomId, roomToken);
+      return;
+    }
+
+    if (wsStore.connected || wsStore.connecting) {
+      await wsStore.disconnect();
+    }
+  }
 
   function showError(error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
@@ -64,8 +84,8 @@ export const useLiveStore = defineStore("live", () => {
     });
   }
 
-  async function startStream() {
-    if (!canStart.value || starting.value) return;
+  async function startStream(): Promise<Stream | undefined> {
+    if (!canStart.value || starting.value) return undefined;
 
     starting.value = true;
     try {
@@ -80,13 +100,13 @@ export const useLiveStore = defineStore("live", () => {
       if (result.code === 60024) {
         qrUrl.value = result.data.qr;
         qrOpen.value = true;
-        return;
+        return undefined;
       }
 
       if (result.code === 60043) {
         qrUrl.value = `https://www.bilibili.com/blackboard/live/face-auth-middle.html?source_event=400&mid=${configStore.config.uid}`;
         qrOpen.value = true;
-        return;
+        return undefined;
       }
 
       if (result.code !== 0) {
@@ -122,19 +142,31 @@ export const useLiveStore = defineStore("live", () => {
         }
       }
 
-      streams.sort((a, b) => a.type.localeCompare(b.type));
-      configStore.updateConfig({ streams, isOpenLive: true });
+      const sorted = sortStreamsBySecurity(streams);
+      configStore.updateConfig({
+        streams: sorted,
+        isOpenLive: true,
+      });
+      void syncDanmakuWithLive(true);
       toast.add({
         title: "直播已开始",
         description: "推流地址和密钥已准备好",
         color: "success",
         icon: "i-lucide-radio",
       });
+
+      return sorted[0];
     } catch (error) {
       showError(error);
+      return undefined;
     } finally {
       starting.value = false;
     }
+  }
+
+  function requestStopStream() {
+    if (!configStore.config.isOpenLive || stopping.value) return;
+    stopConfirmOpen.value = true;
   }
 
   async function stopStream() {
@@ -144,6 +176,7 @@ export const useLiveStore = defineStore("live", () => {
     try {
       await stopLive();
       configStore.updateConfig({ isOpenLive: false, streams: [] });
+      void syncDanmakuWithLive(false);
       toast.add({
         title: "直播已停止",
         color: "success",
@@ -153,6 +186,7 @@ export const useLiveStore = defineStore("live", () => {
       showError(error);
     } finally {
       stopping.value = false;
+      stopConfirmOpen.value = false;
     }
   }
 
@@ -172,6 +206,7 @@ export const useLiveStore = defineStore("live", () => {
   return {
     starting,
     stopping,
+    stopConfirmOpen,
     qrOpen,
     qrUrl,
     canStart,
@@ -179,6 +214,7 @@ export const useLiveStore = defineStore("live", () => {
     saveTitle,
     saveArea,
     startStream,
+    requestStopStream,
     stopStream,
     copy,
   };

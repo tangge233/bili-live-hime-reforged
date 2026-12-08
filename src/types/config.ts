@@ -48,6 +48,14 @@ export interface AppConfig {
   roomToken: string;
   isOpenLive: boolean;
   streams: Stream[];
+  danmakuSyncWithLive: boolean;
+  danmakuAutoConnectOnStart: boolean;
+  closeToTray: boolean;
+  relayEnabled: boolean;
+  relayPort: number;
+  relayStreamKey: string;
+  relayAutoStartLive: boolean;
+  relayAutoStopLive: boolean;
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -67,4 +75,12 @@ export const DEFAULT_CONFIG: AppConfig = {
   roomToken: "",
   isOpenLive: false,
   streams: [],
+  danmakuSyncWithLive: true,
+  danmakuAutoConnectOnStart: true,
+  closeToTray: true,
+  relayEnabled: false,
+  relayPort: 1935,
+  relayStreamKey: "hime",
+  relayAutoStartLive: true,
+  relayAutoStopLive: true,
 };

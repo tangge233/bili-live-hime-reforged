@@ -11,7 +11,7 @@ use std::io::Read;
 const MAX_DECOMPRESSED_SIZE: u64 = 8 * 1024 * 1024;
 
 fn read_limited<R: Read>(reader: R, format: &str) -> Result<Vec<u8>, String> {
-    let mut decompressed = Vec::new();
+    let mut decompressed = Vec::with_capacity(16 * 1024);
 
     // Read one byte past the limit so we can distinguish "exactly at the
     // limit" from "over the limit" instead of silently truncating.
@@ -30,10 +30,10 @@ fn read_limited<R: Read>(reader: R, format: &str) -> Result<Vec<u8>, String> {
     Ok(decompressed)
 }
 
-pub fn brotli_decode(data: Vec<u8>) -> Result<Vec<u8>, String> {
-    read_limited(Decompressor::new(&data[..], 4096), "brotli")
+pub fn brotli_decode(data: &[u8]) -> Result<Vec<u8>, String> {
+    read_limited(Decompressor::new(data, 4096), "brotli")
 }
 
-pub fn zlib_decode(data: Vec<u8>) -> Result<Vec<u8>, String> {
-    read_limited(ZlibDecoder::new(&data[..]), "zlib")
+pub fn zlib_decode(data: &[u8]) -> Result<Vec<u8>, String> {
+    read_limited(ZlibDecoder::new(data), "zlib")
 }

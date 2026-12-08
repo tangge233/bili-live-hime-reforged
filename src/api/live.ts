@@ -10,6 +10,14 @@ interface RoomId {
   room_id: number;
 }
 
+interface RoomInfo {
+  room_id: number;
+  live_status: number;
+  title: string;
+  area_id: number | string;
+  parent_area_id: number | string;
+}
+
 interface RoomTokenInfo {
   token: string;
   host_list: {
@@ -122,8 +130,21 @@ export async function getRoomId(uid: number): Promise<RoomId> {
   });
 }
 
+export async function getRoomInfo(roomId: number): Promise<RoomInfo> {
+  return request<RoomInfo>(
+    BASE_URL,
+    `/room/v1/Room/get_info?room_id=${roomId}`,
+    {
+      headers: {
+        Origin: "https://live.bilibili.com",
+        Referer: "https://live.bilibili.com/",
+      },
+    },
+  );
+}
+
 export async function getAreaList(): Promise<ParentArea[]> {
-  return request<ParentArea[]>(
+  const areas = await request<ParentArea[]>(
     BASE_URL,
     "/room/v1/Area/getList?show_pinyin=1",
     {
@@ -132,6 +153,19 @@ export async function getAreaList(): Promise<ParentArea[]> {
       },
     },
   );
+
+  // The API returns parent area ids as numbers but child area ids as
+  // strings. Normalize both to strings so the value selected in a dropdown
+  // keeps matching the same area after a restart.
+  return areas.map((parent) => ({
+    ...parent,
+    id: String(parent.id ?? ""),
+    list: (parent.list ?? []).map((area) => ({
+      ...area,
+      id: String(area.id ?? ""),
+      parent_id: area.parent_id == null ? "" : String(area.parent_id),
+    })),
+  }));
 }
 
 export async function getRoomToken(roomId: number): Promise<RoomTokenInfo> {

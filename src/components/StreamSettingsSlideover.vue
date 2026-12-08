@@ -4,6 +4,11 @@ import { useToast } from "@nuxt/ui/composables";
 import SlideoverHeader from "@/components/SlideoverHeader.vue";
 import { useConfigStore } from "@/stores/config";
 import { useLiveStore } from "@/stores/live";
+import {
+  fullStreamUrl,
+  sortStreamsBySecurity,
+  streamSecurityLabel,
+} from "@/lib/stream";
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -16,6 +21,7 @@ const savingArea = ref(false);
 const revealed = ref<Record<string, boolean>>({});
 
 const config = computed(() => configStore.config);
+const streams = computed(() => sortStreamsBySecurity(config.value.streams));
 const selectedParent = computed(() =>
   config.value.areaList.find((parent) => parent.id === config.value.categoryId),
 );
@@ -52,7 +58,16 @@ function setTitle(value: string) {
   configStore.updateConfig({ roomTitle: value });
 }
 
+function onTitleEnter(event: KeyboardEvent) {
+  // Do not submit while an IME is composing a Chinese title.
+  if (event.isComposing) return;
+  event.preventDefault();
+  void saveTitle();
+}
+
 async function saveTitle() {
+  if (config.value.roomTitle.trim() === "" || savingTitle.value) return;
+
   savingTitle.value = true;
   try {
     await liveStore.saveTitle();
@@ -117,7 +132,8 @@ function toggleKey(type: string) {
                 :model-value="config.roomTitle"
                 placeholder="请输入直播标题…"
                 class="flex-1"
-                @update:model-value="setTitle" />
+                @update:model-value="setTitle"
+                @keydown.enter="onTitleEnter" />
               <UButton
                 size="sm"
                 square
@@ -181,37 +197,43 @@ function toggleKey(type: string) {
             icon="i-lucide-square"
             label="停止直播"
             :loading="liveStore.stopping"
-            @click="liveStore.stopStream" />
+            @click="liveStore.requestStopStream" />
         </div>
 
         <template v-if="config.isOpenLive && config.streams.length > 0">
           <USeparator label="推流信息" />
 
           <section
-            v-for="stream in config.streams"
+            v-for="stream in streams"
             :key="stream.type"
             class="space-y-2 rounded-lg border border-default bg-elevated/40 p-2.5">
-            <div class="flex items-center justify-between">
-              <UBadge color="primary" variant="soft" size="sm">
-                {{ stream.type.toUpperCase() }}
-              </UBadge>
-              <UButton
-                size="xs"
-                variant="ghost"
-                icon="i-lucide-copy"
-                label="复制地址"
-                @click="liveStore.copy(stream.address, '推流地址已复制')" />
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <UBadge color="primary" variant="soft" size="sm">
+                  {{ stream.type.toUpperCase() }}
+                </UBadge>
+                <UBadge
+                  v-if="streamSecurityLabel(stream)"
+                  color="success"
+                  variant="soft"
+                  size="sm">
+                  {{ streamSecurityLabel(stream) }}
+                </UBadge>
+              </div>
+              <UTooltip text="复制完整推流地址">
+                <UButton
+                  size="xs"
+                  variant="ghost"
+                  square
+                  icon="i-lucide-copy"
+                  aria-label="复制完整推流地址"
+                  @click="
+                    liveStore.copy(fullStreamUrl(stream), '完整推流地址已复制')
+                  " />
+              </UTooltip>
             </div>
 
-            <UFormField label="服务器地址">
-              <UInput
-                :model-value="stream.address"
-                readonly
-                size="sm"
-                class="w-full font-mono text-[10px]" />
-            </UFormField>
-
-            <UFormField label="流密钥">
+            <UFormField label="推流码" description="填入 OBS 的串流密钥">
               <div class="flex gap-1.5">
                 <UInput
                   :model-value="stream.key"
@@ -228,7 +250,7 @@ function toggleKey(type: string) {
                     revealed[stream.type] ? 'i-lucide-eye-off' : 'i-lucide-eye'
                   "
                   :aria-label="
-                    revealed[stream.type] ? '隐藏流密钥' : '显示流密钥'
+                    revealed[stream.type] ? '隐藏推流码' : '显示推流码'
                   "
                   @click="toggleKey(stream.type)" />
                 <UButton
@@ -237,8 +259,26 @@ function toggleKey(type: string) {
                   color="neutral"
                   variant="outline"
                   icon="i-lucide-copy"
-                  aria-label="复制流密钥"
-                  @click="liveStore.copy(stream.key, '流密钥已复制')" />
+                  aria-label="复制推流码"
+                  @click="liveStore.copy(stream.key, '推流码已复制')" />
+              </div>
+            </UFormField>
+
+            <UFormField label="服务器地址">
+              <div class="flex gap-1.5">
+                <UInput
+                  :model-value="stream.address"
+                  readonly
+                  size="sm"
+                  class="flex-1 font-mono text-[10px]" />
+                <UButton
+                  size="sm"
+                  square
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-copy"
+                  aria-label="复制服务器地址"
+                  @click="liveStore.copy(stream.address, '推流地址已复制')" />
               </div>
             </UFormField>
           </section>

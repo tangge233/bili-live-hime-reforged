@@ -31,10 +31,16 @@
   - [x] 屏蔽词
 - [x] 在线榜单
 - [x] 在线观众/观看人次 显示
+- [x] 弹幕悬浮窗（透明度、字号、鼠标穿透、位置记忆）
+- [x] 托盘常驻与全局快捷键
+- [x] 弹幕用户名快捷禁言 / 房管操作
+- [x] SuperChat / 大航海提醒
+- [x] 本地推流转发：OBS 推流到本机，自动选择加密推流地址转发
+- [x] OBS 推流自动开播 / 停播自动下播
+- [x] 启动时与哔哩哔哩同步直播状态
 
 ## TODO
 
-- [ ] 大航海加入提示
 - [ ] 直播间封面设置
 
 ## 截图
@@ -58,6 +64,10 @@
 2. 获取直播间推流地址与流密钥
 3. 将推流信息填入 OBS / 其他推流软件
 
+也可以启用「推流转发」：在设置中打开本地转发，OBS 服务器填写
+`rtmp://127.0.0.1:1935/live`，串流密钥填写设置中的密钥。程序会接收
+OBS 推流并转发到哔哩哔哩下发的地址，转发需要系统已安装 `ffmpeg`。
+
 ## 下载
 
 ### 预编译版本
@@ -69,26 +79,28 @@
 #### 构建依赖
 
 - **Node.js** ≥ 20.19（建议 22 LTS+）
+- **pnpm**
 - **Rust**（stable）
+- **ffmpeg**（使用推流转发功能时需要）
 
 #### Clone
 
 ```bash
 git clone https://github.com/Rsplwe/bili-live-hime.git
 cd bili-live-hime
-npm install
+pnpm install
 ```
 
 #### 开发模式
 
 ```bash
-npm run tauri dev
+pnpm tauri dev
 ```
 
 #### 构建发布版本
 
 ```bash
-npm run tauri build
+pnpm tauri build
 ```
 
 构建产物位于：

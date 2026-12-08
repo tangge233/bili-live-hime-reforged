@@ -2,7 +2,7 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 import { type Comment } from "@/types/comment";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { InteractWordV2 } from "@/protos/InteractWordV2";
 import { useToast } from "@nuxt/ui/composables";
 
@@ -39,6 +39,36 @@ function readString(value: unknown, fallback = ""): string {
 
 function readNumber(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function guardName(level: number): string {
+  switch (level) {
+    case 1:
+      return "总督";
+    case 2:
+      return "提督";
+    case 3:
+      return "舰长";
+    default:
+      return "大航海";
+  }
+}
+
+function readUid(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return Math.trunc(value);
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0
+      ? Math.trunc(parsed)
+      : undefined;
+  }
+  if (typeof value === "bigint") {
+    const parsed = Number(value);
+    return parsed > 0 ? parsed : undefined;
+  }
+  return undefined;
 }
 
 function appendBounded<T>(items: T[], item: T, limit: number): T[] {
@@ -100,11 +130,24 @@ export const useWsStore = defineStore("ws", () => {
     }
   }
 
+  function resetMessages() {
+    regularMessages.value = [];
+    superChats.value = [];
+  }
+
+  function clearMessages() {
+    resetMessages();
+    // Both the main and floating windows keep their own message lists. Tell
+    // the other window to clear its copy as well.
+    void emit("messages-cleared").catch((error) => {
+      console.error("Failed to broadcast message clear:", error);
+    });
+  }
+
   function reset() {
     connected.value = false;
     connecting.value = false;
-    regularMessages.value = [];
-    superChats.value = [];
+    resetMessages();
     watchedUser.value = 0;
     popularity.value = 0;
     onlineCount.value = 0;
@@ -177,9 +220,14 @@ export const useWsStore = defineStore("ws", () => {
               console.warn("DANMU_MSG missing user info");
               break;
             }
+            const userMeta = Array.isArray(info[2]) ? info[2] : null;
 
             pushRegular({
               id: createMessageId(),
+              uid:
+                readUid(userRecord?.uid) ??
+                readUid(base.uid) ??
+                readUid(userMeta?.[0]),
               username: readString(base.name),
               message: readString(info[1]),
               timestamp: new Date(),
@@ -205,18 +253,19 @@ export const useWsStore = defineStore("ws", () => {
               break;
             }
 
-            let username: string;
+            let interact: InteractWordV2;
             try {
-              username = InteractWordV2.fromBinary(base64ToBytes(pb)).uname;
+              interact = InteractWordV2.fromBinary(base64ToBytes(pb));
             } catch {
               console.warn("INTERACT_WORD_V2 protobuf decode failed");
               break;
             }
-            if (!username) break;
+            if (!interact.uname) break;
 
             pushRegular({
               id: createMessageId(),
-              username,
+              uid: readUid(interact.uid),
+              username: interact.uname,
               message: "进入直播间",
               timestamp: new Date(),
               type: "enter",
@@ -232,12 +281,28 @@ export const useWsStore = defineStore("ws", () => {
             const data = isRecord(obj.data) ? obj.data : null;
             pushRegular({
               id: createMessageId(),
+              uid: readUid(data?.uid),
               username: readString(data?.uname),
               message: "",
               timestamp: new Date(),
               type: "gift",
               giftName: readString(data?.giftName),
               giftCount: readNumber(data?.num),
+            });
+            break;
+          }
+          case "GUARD_BUY": {
+            const data = isRecord(obj.data) ? obj.data : null;
+            if (!data) break;
+
+            toast.add({
+              title: "大航海",
+              description: `${readString(data.username, "用户")} 开通了${guardName(
+                readNumber(data.guard_level),
+              )}`,
+              color: "warning",
+              icon: "i-lucide-anchor",
+              duration: 5000,
             });
             break;
           }
@@ -253,6 +318,7 @@ export const useWsStore = defineStore("ws", () => {
               superChats.value,
               {
                 id: createMessageId(),
+                uid: readUid(data.uid) ?? readUid(userInfo.uid),
                 username: readString(userInfo.uname),
                 avatar: readString(userInfo.face),
                 message: readString(data.message),
@@ -262,6 +328,16 @@ export const useWsStore = defineStore("ws", () => {
               },
               MAX_SUPER_CHATS,
             );
+
+            toast.add({
+              title: `醒目留言 ¥${readNumber(data.price)}`,
+              description: `${readString(userInfo.uname)}：${readString(
+                data.message,
+              )}`,
+              color: "warning",
+              icon: "i-lucide-sparkles",
+              duration: 6000,
+            });
             break;
           }
           default:
@@ -271,6 +347,10 @@ export const useWsStore = defineStore("ws", () => {
         }
       },
     );
+
+    const unlistenCleared = await listen("messages-cleared", () => {
+      resetMessages();
+    });
 
     const unlistenError = await listen<ErrorEvent>(
       "connection-error",
@@ -290,6 +370,7 @@ export const useWsStore = defineStore("ws", () => {
       unlistenSuccess();
       unlistenClosed();
       unlistenMessage();
+      unlistenCleared();
       unlistenError();
     };
   }
@@ -356,6 +437,7 @@ export const useWsStore = defineStore("ws", () => {
     connect,
     disconnect,
     reset,
+    clearMessages,
     setConnected,
     setWatchedUser,
     setPopularity,

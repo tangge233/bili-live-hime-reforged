@@ -8,6 +8,8 @@ import CommentItem from "@/components/comments/CommentItem.vue";
 import SuperChatItem from "@/components/comments/SuperChatItem.vue";
 import VirtualCommentList from "@/components/comments/VirtualCommentList.vue";
 import RankList from "@/components/comments/RankList.vue";
+import UserActionModal from "@/components/comments/UserActionModal.vue";
+import type { CommentUser } from "@/types/comment";
 
 type Feed = "all" | "superchat" | "audience";
 
@@ -29,6 +31,19 @@ const feed = ref<Feed>("all");
 const autoScroll = ref(true);
 const newMessage = ref("");
 const sending = ref(false);
+const filterOpen = ref(false);
+const showEnter = ref(true);
+const showGift = ref(true);
+const userActionsOpen = ref(false);
+const selectedUser = ref<CommentUser | null>(null);
+
+const visibleMessages = computed(() =>
+  wsStore.regularMessages.filter((message) => {
+    if (message.type === "enter") return showEnter.value;
+    if (message.type === "gift") return showGift.value;
+    return true;
+  }),
+);
 
 const tabs = computed(() => [
   {
@@ -50,9 +65,25 @@ const tabs = computed(() => [
   },
 ]);
 
-const emptyText = computed(() =>
-  wsStore.connected ? "等待新弹幕" : "连接后开始接收实时弹幕",
-);
+const emptyText = computed(() => {
+  if (
+    wsStore.regularMessages.length > 0 &&
+    visibleMessages.value.length === 0
+  ) {
+    return "当前筛选隐藏了所有弹幕";
+  }
+  return wsStore.connected ? "等待新弹幕" : "连接后开始接收实时弹幕";
+});
+
+function clearMessages() {
+  wsStore.clearMessages();
+  filterOpen.value = false;
+}
+
+function openUserActions(user: CommentUser) {
+  selectedUser.value = user;
+  userActionsOpen.value = true;
+}
 
 async function toggleConnection() {
   if (wsStore.connected) {
@@ -72,6 +103,12 @@ async function toggleConnection() {
   }
 
   await wsStore.connect(config.uid, config.roomId, config.roomToken);
+}
+
+function onInputEnter(event: KeyboardEvent) {
+  // Do not submit while an IME is composing a Chinese message.
+  if (event.isComposing) return;
+  void send();
 }
 
 async function send() {
@@ -116,6 +153,42 @@ async function send() {
       </span>
 
       <div class="ml-auto flex items-center gap-0.5">
+        <UPopover v-model:open="filterOpen">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            square
+            icon="i-lucide-list-filter"
+            aria-label="筛选与清空"
+            :class="showEnter && showGift ? 'text-muted' : 'text-primary'" />
+          <template #content>
+            <div class="w-44 space-y-2.5 p-3">
+              <div class="flex items-center justify-between gap-3">
+                <span class="text-xs text-toned">进场消息</span>
+                <USwitch v-model="showEnter" size="sm" />
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <span class="text-xs text-toned">礼物消息</span>
+                <USwitch v-model="showGift" size="sm" />
+              </div>
+              <USeparator />
+              <UButton
+                block
+                size="xs"
+                color="error"
+                variant="soft"
+                icon="i-lucide-eraser"
+                label="清空弹幕"
+                :disabled="
+                  wsStore.regularMessages.length + wsStore.superChats.length ===
+                  0
+                "
+                @click="clearMessages" />
+            </div>
+          </template>
+        </UPopover>
+
         <UTooltip :text="wsStore.connected ? '断开弹幕' : '连接弹幕'">
           <UButton
             color="neutral"
@@ -223,7 +296,7 @@ async function send() {
             :auto-scroll="autoScroll"
             :estimate-size="72">
             <template #default="{ item }">
-              <SuperChatItem :comment="item" />
+              <SuperChatItem :comment="item" @select-user="openUserActions" />
             </template>
           </VirtualCommentList>
           <div
@@ -235,12 +308,15 @@ async function send() {
 
         <template v-else>
           <VirtualCommentList
-            v-if="wsStore.regularMessages.length > 0"
-            :items="wsStore.regularMessages"
+            v-if="visibleMessages.length > 0"
+            :items="visibleMessages"
             :auto-scroll="autoScroll"
             :estimate-size="44">
             <template #default="{ item }">
-              <CommentItem :comment="item" dense />
+              <CommentItem
+                :comment="item"
+                dense
+                @select-user="openUserActions" />
             </template>
           </VirtualCommentList>
           <div
@@ -270,7 +346,7 @@ async function send() {
           placeholder="发送弹幕…"
           class="flex-1"
           :disabled="sending"
-          @keydown.enter="send" />
+          @keydown.enter="onInputEnter" />
         <UButton
           size="sm"
           square
@@ -282,4 +358,6 @@ async function send() {
       </div>
     </template>
   </section>
+
+  <UserActionModal v-model:open="userActionsOpen" :user="selectedUser" />
 </template>

@@ -2,7 +2,7 @@
 import { onUnmounted, ref, watch } from "vue";
 import { useConfigStore } from "@/stores/config";
 import { getUserInfo } from "@/api/user";
-import { getAreaList, getRoomId, getRoomToken } from "@/api/live";
+import { getAreaList, getRoomId, getRoomInfo, getRoomToken } from "@/api/live";
 
 const emit = defineEmits<{
   "validation-complete": [isValid: boolean];
@@ -50,6 +50,33 @@ async function validateToken() {
     const roomIdRes = await getRoomId(uid);
     if (cancelled) return;
     configStore.updateConfig({ roomId: roomIdRes.room_id });
+
+    // The persisted live flag can be stale after a crash or a stream started
+    // from another client. Treat the server as the source of truth, but do
+    // not fail login if this optional refresh is unavailable.
+    status.value = "同步直播状态...";
+    try {
+      const roomInfo = await getRoomInfo(roomIdRes.room_id);
+      if (cancelled) return;
+
+      const isLive = roomInfo.live_status === 1;
+      configStore.updateConfig({
+        isOpenLive: isLive,
+        roomTitle:
+          typeof roomInfo.title === "string"
+            ? roomInfo.title
+            : configStore.config.roomTitle,
+        categoryId: roomInfo.parent_area_id
+          ? String(roomInfo.parent_area_id)
+          : configStore.config.categoryId,
+        areaId: roomInfo.area_id
+          ? String(roomInfo.area_id)
+          : configStore.config.areaId,
+        ...(isLive ? {} : { streams: [] }),
+      });
+    } catch (error) {
+      console.warn("Failed to sync room state:", error);
+    }
 
     status.value = "获取分区信息...";
     const areaRes = await getAreaList();

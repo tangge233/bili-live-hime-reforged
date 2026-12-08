@@ -1,21 +1,27 @@
 use std::time::Duration;
 
-use bytes::{Buf, BufMut, BytesMut};
+use bytes::{Buf, BufMut, Bytes, BytesMut};
 use futures::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
+use tokio::net::TcpStream;
 use tokio::time::{interval, timeout, MissedTickBehavior};
 use tokio_tungstenite::{
     connect_async_with_config,
     tungstenite::{protocol::WebSocketConfig, Message as WsMessage},
+    MaybeTlsStream, WebSocketStream,
 };
 use tokio_util::codec::{Decoder, Encoder};
 
 use crate::utils::{brotli_decode, zlib_decode};
 
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+type DanmakuSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
 const DANMAKU_WSS_URL: &str = "wss://broadcastlv.chat.bilibili.com/sub";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_WEBSOCKET_MESSAGE_BYTES: usize = 12 * 1024 * 1024;
+const MAX_FRAME_BYTES: u32 = 10_000_000;
 const MAX_SUB_PACKETS_PER_FRAME: usize = 4096;
 
 #[derive(Debug, Clone)]
@@ -30,7 +36,7 @@ struct ProtocolHeader {
 #[derive(Debug, Clone)]
 pub struct Message {
     header: ProtocolHeader,
-    payload: Vec<u8>,
+    payload: Bytes,
 }
 
 pub struct Opcode;
@@ -67,7 +73,7 @@ impl Message {
                 opcode,
                 sequence,
             },
-            payload,
+            payload: payload.into(),
         }
     }
 
@@ -82,6 +88,10 @@ impl Message {
 
 pub struct ProtocolCodec;
 
+fn invalid_data(message: &'static str) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, message)
+}
+
 impl Decoder for ProtocolCodec {
     type Item = Message;
     type Error = std::io::Error;
@@ -91,28 +101,19 @@ impl Decoder for ProtocolCodec {
             return Ok(None);
         }
 
-        let total_size = u32::from_be_bytes([src[0], src[1], src[2], src[3]]);
-        let header_size = u16::from_be_bytes([src[4], src[5]]);
-        let protocol_version = u16::from_be_bytes([src[6], src[7]]);
-        let opcode = u32::from_be_bytes([src[8], src[9], src[10], src[11]]);
-        let sequence = u32::from_be_bytes([src[12], src[13], src[14], src[15]]);
+        let header = parse_header(src).ok_or_else(|| invalid_data("truncated frame header"))?;
+        let total_size = header.total_size;
 
-        if total_size > 10_000_000 {
-            return Err(Self::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "Message too large",
-            ));
+        if total_size > MAX_FRAME_BYTES {
+            return Err(invalid_data("message too large"));
         }
 
         // A hostile peer must not be able to make the subsequent
         // `total_size - header_size` subtraction underflow or make `advance`
         // panic. `header_size` is always 16 in practice; anything outside
         // [16, total_size] is a malformed frame.
-        if header_size < 16 || total_size < header_size as u32 {
-            return Err(Self::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "Invalid header size",
-            ));
+        if header.header_size < 16 || total_size < header.header_size as u32 {
+            return Err(invalid_data("invalid header size"));
         }
 
         if src.len() < total_size as usize {
@@ -120,18 +121,12 @@ impl Decoder for ProtocolCodec {
             return Ok(None);
         }
 
-        let header = ProtocolHeader {
-            total_size,
-            header_size,
-            protocol_version,
-            opcode,
-            sequence,
-        };
-
-        src.advance(header_size as usize);
-        let payload_size = total_size as usize - header_size as usize;
-        let payload = src[..payload_size].to_vec();
-        src.advance(payload_size);
+        // Split off the frame and freeze it instead of copying the payload.
+        // Danmaku frames are the hot path, so this keeps per-frame allocation
+        // to the buffers that are actually emitted to the frontend.
+        let mut frame = src.split_to(total_size as usize);
+        frame.advance(header.header_size as usize);
+        let payload = frame.freeze();
 
         Ok(Some(Message { header, payload }))
     }
@@ -251,11 +246,14 @@ impl SocketClient {
     }
 
     fn parse_message(&self, payload: &[u8]) {
-        match String::from_utf8(payload.to_vec()) {
-            Ok(result) => {
-                let _ = self
-                    .app_handle
-                    .emit("message-received", MessageEvent { payload: result });
+        match std::str::from_utf8(payload) {
+            Ok(text) => {
+                let _ = self.app_handle.emit(
+                    "message-received",
+                    MessageEvent {
+                        payload: text.to_owned(),
+                    },
+                );
             }
             Err(_) => eprintln!("Invalid message payload"),
         }
@@ -284,11 +282,11 @@ impl SocketClient {
         }
 
         match msg.header.protocol_version {
-            ProtocolVersion::COMPRESSED_BROTLI => match brotli_decode(msg.payload) {
+            ProtocolVersion::COMPRESSED_BROTLI => match brotli_decode(&msg.payload) {
                 Ok(decoded) => self.depack_sub_packet(&decoded),
                 Err(e) => self.emit_error(format!("Brotli decompress error: {}", e)),
             },
-            ProtocolVersion::COMPRESSED_ZLIB => match zlib_decode(msg.payload) {
+            ProtocolVersion::COMPRESSED_ZLIB => match zlib_decode(&msg.payload) {
                 Ok(decoded) => self.depack_sub_packet(&decoded),
                 Err(e) => self.emit_error(format!("Zlib decompress error: {}", e)),
             },
@@ -296,12 +294,16 @@ impl SocketClient {
         }
     }
 
-    pub async fn connection(
-        &self,
-        uid: u64,
-        room: u32,
-        auth_token: String,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn emit_connection_event(&self, event: &'static str, status: &'static str) {
+        let _ = self.app_handle.emit(
+            event,
+            ConnectionEvent {
+                status: status.to_string(),
+            },
+        );
+    }
+
+    async fn open_socket(&self) -> Result<DanmakuSocket, BoxError> {
         // Bilibili exposes the danmaku stream over TLS. Connecting to the
         // plaintext port lets anyone on the network read the session token,
         // so always use the fixed WSS endpoint instead of accepting a
@@ -309,28 +311,35 @@ impl SocketClient {
         let websocket_config = WebSocketConfig::default()
             .max_message_size(Some(MAX_WEBSOCKET_MESSAGE_BYTES))
             .max_frame_size(Some(MAX_WEBSOCKET_MESSAGE_BYTES));
-        let connection = timeout(
+
+        match timeout(
             CONNECT_TIMEOUT,
             connect_async_with_config(DANMAKU_WSS_URL, Some(websocket_config), true),
         )
-        .await;
-
-        let mut websocket = match connection {
-            Ok(Ok((websocket, _))) => websocket,
-            Ok(Err(e)) => {
-                self.emit_error(format!("Connection failed: {}", e));
-                return Err(e.into());
+        .await
+        {
+            Ok(Ok((websocket, _))) => Ok(websocket),
+            Ok(Err(error)) => {
+                self.emit_error(format!("Connection failed: {}", error));
+                Err(error.into())
             }
             Err(_) => {
                 self.emit_error("Connection timed out");
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "connection timed out",
+                Err(
+                    std::io::Error::new(std::io::ErrorKind::TimedOut, "connection timed out")
+                        .into(),
                 )
-                .into());
             }
-        };
+        }
+    }
 
+    async fn send_auth(
+        &self,
+        websocket: &mut DanmakuSocket,
+        uid: u64,
+        room: u32,
+        auth_token: String,
+    ) -> Result<(), BoxError> {
         let auth_obj = AuthPayload {
             uid,
             roomid: room,
@@ -341,24 +350,31 @@ impl SocketClient {
         };
         let auth_json = serde_json::to_string(&auth_obj)?;
         let verification = Message::verification(1, auth_json.into_bytes());
-        if let Err(e) = websocket
-            .send(WsMessage::Binary(encode_message(verification)?.into()))
-            .await
-        {
-            self.emit_error(format!("Failed to send auth: {}", e));
-            return Err(e.into());
+        let payload = encode_message(verification)?;
+
+        if let Err(error) = websocket.send(WsMessage::Binary(payload.into())).await {
+            self.emit_error(format!("Failed to send auth: {}", error));
+            return Err(error.into());
         }
 
-        // Only report success after the authentication packet was sent. If an
-        // earlier step fails, the frontend must not be left thinking that the
-        // connection is healthy.
-        let _ = self.app_handle.emit(
-            "connection-success",
-            ConnectionEvent {
-                status: "connected".to_string(),
-            },
-        );
+        Ok(())
+    }
 
+    fn drain_frames(&self, codec: &mut ProtocolCodec, incoming: &mut BytesMut) {
+        loop {
+            match codec.decode(incoming) {
+                Ok(Some(message)) => self.handle_incoming_message(message),
+                Ok(None) => return,
+                Err(error) => {
+                    self.emit_error(format!("Protocol error: {}", error));
+                    incoming.clear();
+                    return;
+                }
+            }
+        }
+    }
+
+    async fn run_event_loop(&self, websocket: &mut DanmakuSocket) {
         let mut sequence = 2u32;
         let mut heartbeat_interval = interval(Duration::from_secs(30));
         heartbeat_interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -375,31 +391,17 @@ impl SocketClient {
                     };
 
                     match message {
-                        Ok(WsMessage::Binary(data)) => {
-                            incoming.extend_from_slice(&data);
-                        }
-                        Ok(WsMessage::Text(text)) => {
-                            incoming.extend_from_slice(text.as_bytes());
-                        }
+                        Ok(WsMessage::Binary(data)) => incoming.extend_from_slice(&data),
+                        Ok(WsMessage::Text(text)) => incoming.extend_from_slice(text.as_bytes()),
                         Ok(WsMessage::Close(_)) => break,
                         Ok(_) => continue,
-                        Err(e) => {
-                            self.emit_error(format!("Receive error: {}", e));
+                        Err(error) => {
+                            self.emit_error(format!("Receive error: {}", error));
                             break;
                         }
                     }
 
-                    loop {
-                        match codec.decode(&mut incoming) {
-                            Ok(Some(msg)) => self.handle_incoming_message(msg),
-                            Ok(None) => break,
-                            Err(e) => {
-                                self.emit_error(format!("Protocol error: {}", e));
-                                incoming.clear();
-                                break;
-                            }
-                        }
-                    }
+                    self.drain_frames(&mut codec, &mut incoming);
                 }
                 _ = heartbeat_interval.tick() => {
                     let heartbeat = Message::heartbeat(sequence);
@@ -407,28 +409,40 @@ impl SocketClient {
 
                     let payload = match encode_message(heartbeat) {
                         Ok(payload) => payload,
-                        Err(e) => {
-                            self.emit_error(format!("Heartbeat encode error: {}", e));
+                        Err(error) => {
+                            self.emit_error(format!("Heartbeat encode error: {}", error));
                             break;
                         }
                     };
 
-                    if let Err(e) = websocket.send(WsMessage::Binary(payload.into())).await {
-                        self.emit_error(format!("Heartbeat error: {}", e));
+                    if let Err(error) = websocket.send(WsMessage::Binary(payload.into())).await {
+                        self.emit_error(format!("Heartbeat error: {}", error));
                         break;
                     }
                 }
             }
         }
+    }
+
+    pub async fn connection(
+        &self,
+        uid: u64,
+        room: u32,
+        auth_token: String,
+    ) -> Result<(), BoxError> {
+        let mut websocket = self.open_socket().await?;
+        self.send_auth(&mut websocket, uid, room, auth_token)
+            .await?;
+
+        // Only report success after the authentication packet was sent. If an
+        // earlier step fails, the frontend must not be left thinking that the
+        // connection is healthy.
+        self.emit_connection_event("connection-success", "connected");
+
+        self.run_event_loop(&mut websocket).await;
 
         let _ = websocket.close(None).await;
-
-        let _ = self.app_handle.emit(
-            "connection-closed",
-            ConnectionEvent {
-                status: "disconnected".to_string(),
-            },
-        );
+        self.emit_connection_event("connection-closed", "disconnected");
 
         Ok(())
     }
@@ -459,7 +473,7 @@ mod tests {
         let mut buf = frame(716, 16, &payload);
 
         let msg = decode(&mut buf).expect("valid frame must decode").unwrap();
-        assert_eq!(msg.payload, payload);
+        assert_eq!(&msg.payload[..], &payload[..]);
         assert!(buf.is_empty(), "frame must be fully consumed");
     }
 
@@ -513,7 +527,7 @@ mod tests {
             "expected a tiny compressed payload, got {} bytes",
             compressed.len()
         );
-        assert!(crate::utils::zlib_decode(compressed).is_err());
+        assert!(crate::utils::zlib_decode(&compressed).is_err());
     }
 
     #[test]
@@ -527,7 +541,7 @@ mod tests {
         let compressed = encoder.finish().unwrap();
 
         assert_eq!(
-            crate::utils::zlib_decode(compressed).unwrap(),
+            crate::utils::zlib_decode(&compressed).unwrap(),
             b"hello danmaku"
         );
     }
@@ -547,7 +561,7 @@ mod tests {
             "expected a tiny brotli payload, got {} bytes",
             buf.len()
         );
-        assert!(crate::utils::brotli_decode(buf).is_err());
+        assert!(crate::utils::brotli_decode(&buf).is_err());
     }
 
     #[test]
@@ -560,7 +574,7 @@ mod tests {
             encoder.write_all(b"hello danmaku").unwrap();
         }
 
-        assert_eq!(crate::utils::brotli_decode(buf).unwrap(), b"hello danmaku");
+        assert_eq!(crate::utils::brotli_decode(&buf).unwrap(), b"hello danmaku");
     }
 
     /// The old loop advanced `offset` by `total_size`, so a sub-packet that
