@@ -1,4 +1,4 @@
-# 哔哩哔哩直播姬（仮）
+# 哔哩直播姬（重铸）
 
 [![GitHub License](https://img.shields.io/github/license/Rsplwe/bili-live-hime?style=flat-square)](https://github.com/Rsplwe/bili-live-hime/blob/main/LICENSE) [![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/Rsplwe/bili-live-hime/publish-to-manual-release.yml?branch=main&style=flat-square)](https://github.com/Rsplwe/bili-live-hime/actions/workflows/publish-to-manual-release.yml)
 
@@ -11,52 +11,51 @@
 - Vue 3 + Vite + TypeScript
 - Nuxt UI 4 + Tailwind CSS 4
 - Pinia
-- Tauri 2
+- Tauri 2（Rust）
 
 ## 已支持的功能
 
-- [x] 获取 RTMP / SRT 推流地址及流密钥
-- [x] 支持直播间信息修改 （标题、分区）
+### 直播
+
+- [x] 获取 RTMP / RTMPS / SRT 推流地址及流密钥，按加密强度自动排序
+- [x] 直播间信息修改（标题、分区）
+- [x] 启动时与哔哩哔哩同步直播状态，并定时轮询校正
+
+### 弹幕
+
 - [x] 直播间弹幕推送
 - [x] 观众进入提示
 - [x] 打赏礼物推送
-- [x] 观众人次统计
-- [x] 弹幕发送
-- [x] 夜间模式
 - [x] SuperChat 提示
-- [x] 房间管理
-  - [x] 房管设置
-  - [x] 禁言设置
-  - [x] 黑名单设置
-  - [x] 屏蔽词
+- [x] 大航海开通提醒
+- [x] 弹幕发送
+- [x] 进场 / 礼物消息筛选与清空
+- [x] 观众人次与在线人数显示
 - [x] 在线榜单
-- [x] 在线观众/观看人次 显示
+- [x] 点击弹幕用户名快捷禁言 / 设为房管
+
+### 房间管理
+
+- [x] 房管任命与撤销
+- [x] 禁言名单（搜索用户、永久禁言、撤销）
+- [x] 全局禁言（荣耀等级 / 粉丝勋章 / 全员，含倒计时）
+- [x] 屏蔽词
+
+### 界面与系统
+
+- [x] 深色模式
 - [x] 弹幕悬浮窗（透明度、字号、鼠标穿透、位置记忆）
-- [x] 托盘常驻与全局快捷键
-- [x] 弹幕用户名快捷禁言 / 房管操作
-- [x] SuperChat / 大航海提醒
+- [x] 托盘常驻，关闭主窗口可最小化到托盘
+- [x] 全局快捷键
+
+### 推流转发
+
 - [x] 本地推流转发：OBS 推流到本机，自动选择加密推流地址转发
 - [x] OBS 推流自动开播 / 停播自动下播
-- [x] 启动时与哔哩哔哩同步直播状态
 
 ## TODO
 
 - [ ] 直播间封面设置
-
-## 截图
-
-<p align="center">
-  <img src="imgs/screen_1.jpg" width="45%" />
-  <img src="imgs/screen_2.jpg" width="45%" />
-</p>
-<p align="center">
-  <img src="imgs/screen_3.jpg" width="45%" />
-  <img src="imgs/screen_4.jpg" width="45%" />
-</p>
-<p align="center">
-  <img src="imgs/screen_5.jpg" width="45%" />
-  <img src="imgs/screen_6.jpg" width="45%" />
-</p>
 
 ## 使用说明
 
@@ -64,9 +63,21 @@
 2. 获取直播间推流地址与流密钥
 3. 将推流信息填入 OBS / 其他推流软件
 
-也可以启用「推流转发」：在设置中打开本地转发，OBS 服务器填写
-`rtmp://127.0.0.1:1935/live`，串流密钥填写设置中的密钥。程序会接收
-OBS 推流并转发到哔哩哔哩下发的地址，转发需要系统已安装 `ffmpeg`。
+### 推流转发
+
+在设置中打开「本地推流转发」后，OBS 服务器填写 `rtmp://127.0.0.1:1935/live`，
+串流密钥填写设置中的密钥（默认 `hime`）。程序会接收 OBS 推流并转发到哔哩哔哩下发的
+推流地址。转发需要系统已安装 `ffmpeg`，监听仅绑定 `127.0.0.1`。
+
+监听端口与串流密钥均可在设置中修改，修改后转发会自动重启。
+
+### 全局快捷键
+
+| 快捷键               | 功能              |
+| -------------------- | ----------------- |
+| `Ctrl/⌘ + Shift + H` | 显示 / 隐藏弹幕窗 |
+| `Ctrl/⌘ + Shift + L` | 开始 / 停止直播   |
+| `Ctrl/⌘ + Shift + M` | 显示主窗口        |
 
 ## 下载
 
@@ -78,10 +89,17 @@ OBS 推流并转发到哔哩哔哩下发的地址，转发需要系统已安装 
 
 #### 构建依赖
 
-- **Node.js** ≥ 20.19（建议 22 LTS+）
+- **Node.js** `^20.19.0` 或 `>=22.12.0`（建议 22 LTS+）
 - **pnpm**
 - **Rust**（stable）
-- **ffmpeg**（使用推流转发功能时需要）
+- **ffmpeg**（仅使用推流转发功能时需要）
+
+Linux 还需要以下系统库：
+
+```bash
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
+  libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+```
 
 #### Clone
 
@@ -103,8 +121,7 @@ pnpm tauri dev
 pnpm tauri build
 ```
 
-构建产物位于：
-`src-tauri/target/release/` 或 `src-tauri/target/release/bundle/`
+构建产物位于 `src-tauri/target/release/` 或 `src-tauri/target/release/bundle/`。
 
 ## 参考项目
 
