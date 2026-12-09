@@ -58,19 +58,8 @@ watchEffect(() => {
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
 });
 
-async function autoConnectDanmaku() {
-  if (!configStore.config.danmakuAutoConnectOnStart) return;
-  if (wsStore.connected || wsStore.connecting) return;
-
-  const { uid, roomId, roomToken } = configStore.config;
-  if (!uid || !roomId || !roomToken) return;
-
-  await wsStore.connect(uid, roomId, roomToken);
-}
-
 function handleValidationComplete(isValid: boolean) {
   authState.value = isValid ? "authenticated" : "login";
-  if (isValid) void autoConnectDanmaku();
 }
 
 function handleLoginSuccess() {

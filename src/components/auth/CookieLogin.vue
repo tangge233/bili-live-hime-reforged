@@ -1,42 +1,16 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { useConfigStore } from "@/stores/config";
-import { sanitizeCookies } from "@/utils/config-manager";
-import type { AppCookie } from "@/types/config";
+import { invoke } from "@tauri-apps/api/core";
 
 const emit = defineEmits<{
   success: [];
 }>();
 
-const configStore = useConfigStore();
-
 const cookie = ref("");
 const loading = ref(false);
 const error = ref<string | null>(null);
 
-function parseCookie(raw: string): AppCookie[] {
-  const result = new Map<string, string>();
-
-  raw
-    .split(";")
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .forEach((pair) => {
-      const eqIndex = pair.indexOf("=");
-      if (eqIndex === -1) return;
-
-      const key = pair.slice(0, eqIndex).trim();
-      const value = pair.slice(eqIndex + 1).trim();
-
-      if (key && value) {
-        result.set(key, value);
-      }
-    });
-
-  return sanitizeCookies([...result].map(([name, value]) => ({ name, value })));
-}
-
-function handleSubmit() {
+async function handleSubmit() {
   if (!cookie.value.trim()) {
     error.value = "请输入您的小饼干~";
     return;
@@ -45,18 +19,14 @@ function handleSubmit() {
   loading.value = true;
   error.value = null;
 
-  const parsed = parseCookie(cookie.value);
-  const values = new Map(parsed.map(({ name, value }) => [name, value]));
-  const missing = ["SESSDATA", "bili_jct"].filter((key) => !values.get(key));
-
-  if (missing.length > 0) {
-    error.value = "Cookie 无效。请检查并重试。";
+  try {
+    await invoke("auth_login_cookie", { raw: cookie.value });
+    emit("success");
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
     loading.value = false;
-    return;
   }
-
-  configStore.setCookies(parsed);
-  emit("success");
 }
 </script>
 

@@ -319,7 +319,8 @@ onMounted(async () => {
 
   addCleanup(
     await listen("auth-cleared", () => {
-      configStore.resetAuth();
+      // Rust already broadcast the cleared config; only local runtime state
+      // and any connection opened by this window still need cleaning up.
       wsStore.reset();
       void wsStore.disconnect().catch((error) => {
         console.error("Failed to stop comments after logout:", error);

@@ -11,18 +11,7 @@ export interface ParentArea {
 
 export interface Area {
   id: string;
-  parent_id: string;
-  old_area_id: string;
   name: string;
-  act_id: string;
-  pk_status: string;
-  hot_status: string;
-  lock_status: string;
-  pic: string;
-  complex_area_name: string;
-  pinyin: string;
-  parent_name: string;
-  area_type: string;
 }
 
 export interface Stream {

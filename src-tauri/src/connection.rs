@@ -157,11 +157,6 @@ struct ConnectionEvent {
     status: String,
 }
 
-#[derive(Clone, Serialize)]
-struct MessageEvent {
-    payload: String,
-}
-
 #[derive(Serialize, Deserialize)]
 struct AuthPayload {
     uid: u64,
@@ -248,12 +243,12 @@ impl SocketClient {
     fn parse_message(&self, payload: &[u8]) {
         match std::str::from_utf8(payload) {
             Ok(text) => {
-                let _ = self.app_handle.emit(
-                    "message-received",
-                    MessageEvent {
-                        payload: text.to_owned(),
-                    },
-                );
+                // The raw Bilibili payload is parsed here so every window
+                // receives a normalized event instead of re-implementing the
+                // protocol on the UI thread.
+                if let Some(event) = crate::danmaku::parse(text) {
+                    let _ = self.app_handle.emit("danmaku-event", event);
+                }
             }
             Err(_) => eprintln!("Invalid message payload"),
         }

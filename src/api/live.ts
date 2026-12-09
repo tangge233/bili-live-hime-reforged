@@ -187,7 +187,6 @@ export async function getAreaList(
     list: (parent.list ?? []).map((area) => ({
       ...area,
       id: String(area.id ?? ""),
-      parent_id: area.parent_id == null ? "" : String(area.parent_id),
     })),
   }));
 }

@@ -1,6 +1,11 @@
+mod bilibili;
 mod commands;
+mod config;
 mod connection;
+mod danmaku;
+mod models;
 mod relay;
+mod state;
 mod storage;
 mod utils;
 
@@ -8,26 +13,24 @@ mod utils;
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
-use crate::commands::{
-    clear_app_secrets, comment_connect, comment_disconnect, comment_is_connected, load_app_config,
-    load_app_secrets, relay_abort, relay_set_target, relay_start, relay_stop, save_app_config,
-    save_app_secrets,
-};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition, RunEvent, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tokio::sync::Mutex;
 
+use crate::commands::auth::{
+    auth_login_cookie, auth_logout, auth_qr_cancel, auth_qr_start, bootstrap,
+};
+use crate::commands::config::{config_get, config_update};
+use crate::commands::danmaku::{comment_connect, comment_disconnect, comment_is_connected};
+use crate::commands::relay::{relay_abort, relay_set_target, relay_start, relay_stop};
+use crate::state::SharedState;
+
 static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);
-
-pub struct ConnectionState {
-    handle: Option<tokio::task::JoinHandle<()>>,
-}
-
-pub type AppState = Arc<Mutex<ConnectionState>>;
 
 fn should_minimize_to_tray(app: &tauri::AppHandle) -> bool {
     storage::load_config(app)
@@ -212,7 +215,6 @@ fn setup_global_shortcuts(app: &tauri::App) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
-        .manage(AppState::new(Mutex::new(ConnectionState { handle: None })))
         .manage(Arc::new(Mutex::new(relay::RelayState::default())))
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
@@ -222,6 +224,13 @@ pub fn run() {
             // broad filesystem permissions.
             storage::ensure_config_dir(app.handle()).map_err(std::io::Error::other)?;
 
+            let config = config::store::load(app.handle());
+            let (writer, receiver) = config::store::ConfigWriter::channel();
+            let state: SharedState =
+                Arc::new(state::AppState::new(app.handle().clone(), config, writer));
+            config::store::spawn_writer(app.handle().clone(), state.clone(), receiver);
+            app.manage(state);
+
             setup_tray(app)?;
             setup_global_shortcuts(app);
 
@@ -230,6 +239,13 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            bootstrap,
+            auth_qr_start,
+            auth_qr_cancel,
+            auth_login_cookie,
+            auth_logout,
+            config_get,
+            config_update,
             comment_connect,
             comment_disconnect,
             comment_is_connected,
@@ -237,11 +253,6 @@ pub fn run() {
             relay_stop,
             relay_set_target,
             relay_abort,
-            load_app_config,
-            save_app_config,
-            load_app_secrets,
-            save_app_secrets,
-            clear_app_secrets
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -262,15 +273,15 @@ pub fn run() {
             }
         }
         RunEvent::ExitRequested { .. } => {
-            let app_state = _app_handle.state::<AppState>();
+            let state = _app_handle.state::<SharedState>();
             let relay_state = _app_handle.state::<relay::RelayAppState>();
             tauri::async_runtime::block_on(async {
                 relay::stop(relay_state.inner()).await;
+                commands::danmaku::stop_connection(state.inner()).await;
 
-                let mut conn_state = app_state.lock().await;
-                if let Some(handle) = conn_state.handle.take() {
-                    handle.abort();
-                    println!("Connection task aborted");
+                let config = state.config_snapshot().await;
+                if let Err(error) = config::store::save(&state.app, &config) {
+                    eprintln!("Failed to flush config on exit: {error}");
                 }
             });
         }

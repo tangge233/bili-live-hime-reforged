@@ -3,12 +3,7 @@ import { ref } from "vue";
 import { type Comment } from "@/types/comment";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { InteractWordV2 } from "@/protos/InteractWordV2";
 import { useToast } from "@nuxt/ui/composables";
-
-interface MessageEvent {
-  payload: string;
-}
 
 interface ConnectionEvent {
   status: string;
@@ -18,27 +13,36 @@ interface ErrorEvent {
   error: string;
 }
 
+type CommentKind = "chat" | "enter" | "gift" | "superchat";
+
+/** Normalized message emitted by the Rust danmaku parser. */
+interface CommentEvent {
+  kind: CommentKind;
+  uid?: number;
+  username: string;
+  avatar: string;
+  message: string;
+  /** Unix timestamp in milliseconds. */
+  timestamp: number;
+  giftName?: string;
+  giftCount?: number;
+  amount?: number;
+}
+
+type DanmakuEvent =
+  | { type: "comment"; comment: CommentEvent }
+  | { type: "watched"; watched: number }
+  | { type: "online"; online: number }
+  | { type: "guardBuy"; username: string; guardLevel: number };
+
 const MAX_REGULAR_MESSAGES = 500;
 const MAX_SUPER_CHATS = 200;
-const MAX_PROTOBUF_BASE64_LENGTH = 1_000_000;
 
 let nextMessageId = 0;
 
 function createMessageId(): string {
   nextMessageId += 1;
   return `${Date.now().toString(36)}-${nextMessageId.toString(36)}`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readString(value: unknown, fallback = ""): string {
-  return typeof value === "string" ? value : fallback;
-}
-
-function readNumber(value: unknown, fallback = 0): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
 function guardName(level: number): string {
@@ -54,23 +58,6 @@ function guardName(level: number): string {
   }
 }
 
-function readUid(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
-    return Math.trunc(value);
-  }
-  if (typeof value === "string" && value.trim() !== "") {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) && parsed > 0
-      ? Math.trunc(parsed)
-      : undefined;
-  }
-  if (typeof value === "bigint") {
-    const parsed = Number(value);
-    return parsed > 0 ? parsed : undefined;
-  }
-  return undefined;
-}
-
 function appendBounded<T>(items: T[], item: T, limit: number): T[] {
   if (items.length >= limit) {
     return [...items.slice(items.length - limit + 1), item];
@@ -78,9 +65,19 @@ function appendBounded<T>(items: T[], item: T, limit: number): T[] {
   return [...items, item];
 }
 
-function base64ToBytes(base64: string) {
-  const binString = atob(base64);
-  return Uint8Array.from(binString, (m) => m.codePointAt(0) || 0);
+function toComment(event: CommentEvent): Comment {
+  return {
+    id: createMessageId(),
+    uid: event.uid,
+    username: event.username,
+    avatar: event.avatar,
+    message: event.message,
+    timestamp: new Date(event.timestamp),
+    type: event.kind,
+    giftName: event.giftName,
+    giftCount: event.giftCount,
+    amount: event.amount,
+  };
 }
 
 export const useWsStore = defineStore("ws", () => {
@@ -160,163 +157,49 @@ export const useWsStore = defineStore("ws", () => {
       },
     );
 
-    const unlistenMessage = await listen<MessageEvent>(
-      "message-received",
+    // The Rust side owns the Bilibili protocol: JSON parsing, command
+    // dispatch, protobuf decoding and field normalization all happen there.
+    // This listener only routes already-normalized events into the UI state.
+    const unlistenMessage = await listen<DanmakuEvent>(
+      "danmaku-event",
       (event) => {
-        const { payload } = event.payload;
+        const payload = event.payload;
 
-        // The danmaku stream is remote (and possibly hostile) data. A frame
-        // missing an expected field must only drop that frame, never throw
-        // out of this listener.
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(payload);
-        } catch {
-          console.warn("Received malformed danmaku payload");
-          return;
-        }
+        switch (payload.type) {
+          case "comment": {
+            const data = payload.comment;
+            const comment = toComment(data);
 
-        const obj = isRecord(parsed) ? parsed : null;
-        const cmd = obj?.cmd;
-        if (!obj || typeof cmd !== "string") return;
-
-        switch (cmd) {
-          case "DANMU_MSG": {
-            const info = obj.info;
-            if (!Array.isArray(info)) {
-              console.warn("DANMU_MSG missing info");
-              break;
+            if (data.kind === "superchat") {
+              pushSuperChat(comment);
+              toast.add({
+                title: `醒目留言 ¥${data.amount ?? 0}`,
+                description: `${data.username}：${data.message}`,
+                color: "warning",
+                icon: "i-lucide-sparkles",
+                duration: 6000,
+              });
+            } else {
+              pushRegular(comment);
             }
-
-            const infoHead = isRecord(info[0]) ? info[0] : null;
-            const extra = infoHead ? infoHead[15] : null;
-            const extraRecord = isRecord(extra) ? extra : null;
-            const user = extraRecord ? extraRecord.user : null;
-            const userRecord = isRecord(user) ? user : null;
-            const base = userRecord ? userRecord.base : null;
-            if (!isRecord(base)) {
-              console.warn("DANMU_MSG missing user info");
-              break;
-            }
-            const userMeta = Array.isArray(info[2]) ? info[2] : null;
-
-            pushRegular({
-              id: createMessageId(),
-              uid:
-                readUid(userRecord?.uid) ??
-                readUid(base.uid) ??
-                readUid(userMeta?.[0]),
-              username: readString(base.name),
-              message: readString(info[1]),
-              timestamp: new Date(),
-              type: "chat",
-              avatar: readString(base.face),
-            });
             break;
           }
-          case "WATCHED_CHANGE": {
-            const data = isRecord(obj.data) ? obj.data : null;
-            watchedUser.value = readNumber(data?.num);
+          case "watched":
+            watchedUser.value = payload.watched;
             break;
-          }
-          case "INTERACT_WORD_V2": {
-            const data = isRecord(obj.data) ? obj.data : null;
-            const pb = data?.pb;
-            if (
-              typeof pb !== "string" ||
-              pb.length === 0 ||
-              pb.length > MAX_PROTOBUF_BASE64_LENGTH
-            ) {
-              console.warn("INTERACT_WORD_V2 missing pb payload");
-              break;
-            }
-
-            let interact: InteractWordV2;
-            try {
-              interact = InteractWordV2.fromBinary(base64ToBytes(pb));
-            } catch {
-              console.warn("INTERACT_WORD_V2 protobuf decode failed");
-              break;
-            }
-            if (!interact.uname) break;
-
-            pushRegular({
-              id: createMessageId(),
-              uid: readUid(interact.uid),
-              username: interact.uname,
-              message: "进入直播间",
-              timestamp: new Date(),
-              type: "enter",
-            });
+          case "online":
+            onlineCount.value = payload.online;
             break;
-          }
-          case "ONLINE_RANK_COUNT": {
-            const data = isRecord(obj.data) ? obj.data : null;
-            onlineCount.value = readNumber(data?.count);
-            break;
-          }
-          case "SEND_GIFT": {
-            const data = isRecord(obj.data) ? obj.data : null;
-            pushRegular({
-              id: createMessageId(),
-              uid: readUid(data?.uid),
-              username: readString(data?.uname),
-              message: "",
-              timestamp: new Date(),
-              type: "gift",
-              giftName: readString(data?.giftName),
-              giftCount: readNumber(data?.num),
-            });
-            break;
-          }
-          case "GUARD_BUY": {
-            const data = isRecord(obj.data) ? obj.data : null;
-            if (!data) break;
-
+          case "guardBuy":
             toast.add({
               title: "大航海",
-              description: `${readString(data.username, "用户")} 开通了${guardName(
-                readNumber(data.guard_level),
+              description: `${payload.username || "用户"} 开通了${guardName(
+                payload.guardLevel,
               )}`,
               color: "warning",
               icon: "i-lucide-anchor",
               duration: 5000,
             });
-            break;
-          }
-          case "SUPER_CHAT_MESSAGE": {
-            const data = isRecord(obj.data) ? obj.data : null;
-            const userInfo = isRecord(data?.user_info) ? data.user_info : null;
-            if (!data || !userInfo) {
-              console.warn("SUPER_CHAT_MESSAGE missing user_info");
-              break;
-            }
-
-            pushSuperChat({
-              id: createMessageId(),
-              uid: readUid(data.uid) ?? readUid(userInfo.uid),
-              username: readString(userInfo.uname),
-              avatar: readString(userInfo.face),
-              message: readString(data.message),
-              timestamp: new Date(),
-              amount: readNumber(data.price),
-              type: "superchat",
-            });
-
-            toast.add({
-              title: `醒目留言 ¥${readNumber(data.price)}`,
-              description: `${readString(userInfo.uname)}：${readString(
-                data.message,
-              )}`,
-              color: "warning",
-              icon: "i-lucide-sparkles",
-              duration: 6000,
-            });
-            break;
-          }
-          default:
-            // Unknown commands are expected; do not log the raw payload as it
-            // may contain user content.
             break;
         }
       },

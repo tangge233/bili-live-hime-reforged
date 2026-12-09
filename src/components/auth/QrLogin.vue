@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from "vue";
 import QrcodeVue from "qrcode.vue";
-import { getLoginQrcode, pollQrCodeStatus } from "@/api/passport";
-import { useRequestContext } from "@/composables/useRequestContext";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 type QRStatus =
   "loading" | "pending" | "scanned" | "confirmed" | "expired" | "error";
+
+interface QrStatusEvent {
+  status: string;
+}
 
 const emit = defineEmits<{
   success: [];
@@ -13,80 +17,58 @@ const emit = defineEmits<{
 
 const status = ref<QRStatus>("loading");
 const qrCodeUrl = ref("");
-const qrCodeKey = ref("");
 
-let pollTimer: ReturnType<typeof setInterval> | null = null;
-let expireTimer: ReturnType<typeof setTimeout> | null = null;
-let polling = false;
-
-function stopTimers() {
-  if (pollTimer) {
-    clearInterval(pollTimer);
-    pollTimer = null;
-  }
-  if (expireTimer) {
-    clearTimeout(expireTimer);
-    expireTimer = null;
-  }
-}
-
-function startPolling() {
-  stopTimers();
-
-  expireTimer = setTimeout(() => {
-    if (status.value === "pending") {
-      status.value = "expired";
-      stopTimers();
-    }
-  }, 180_000);
-
-  pollTimer = setInterval(async () => {
-    if (polling || !qrCodeKey.value) return;
-    polling = true;
-
-    try {
-      const data = await pollQrCodeStatus(qrCodeKey.value, useRequestContext());
-      if (data.code === 0) {
-        status.value = "confirmed";
-        stopTimers();
-        emit("success");
-      } else if (data.code === 86038) {
-        status.value = "expired";
-        stopTimers();
-      } else if (data.code === 86090) {
-        status.value = "scanned";
-      }
-    } catch (error) {
-      console.error("Polling error:", error);
-    } finally {
-      polling = false;
-    }
-  }, 1000);
-}
+let disposeListener: (() => void) | null = null;
+let disposed = false;
 
 async function generateQRCode() {
-  stopTimers();
   status.value = "loading";
   qrCodeUrl.value = "";
-  qrCodeKey.value = "";
 
   try {
-    const qrcode = await getLoginQrcode(useRequestContext());
-    qrCodeUrl.value = qrcode.url;
-    qrCodeKey.value = qrcode.qrcode_key;
+    const data = await invoke<{ url: string }>("auth_qr_start");
+    qrCodeUrl.value = data.url;
     status.value = "pending";
-    startPolling();
   } catch (error) {
     console.error("Failed to generate QR code:", error);
     status.value = "error";
   }
 }
 
-onMounted(() => {
+function handleQrStatus(event: QrStatusEvent) {
+  switch (event.status) {
+    case "scanned":
+      status.value = "scanned";
+      break;
+    case "confirmed":
+      status.value = "confirmed";
+      emit("success");
+      break;
+    case "expired":
+      status.value = "expired";
+      break;
+  }
+}
+
+onMounted(async () => {
+  const stop = await listen<QrStatusEvent>("auth-qr-status", ({ payload }) => {
+    handleQrStatus(payload);
+  });
+
+  if (disposed) {
+    stop();
+  } else {
+    disposeListener = stop;
+  }
+
   void generateQRCode();
 });
 
-onUnmounted(stopTimers);
+onUnmounted(() => {
+  disposed = true;
+  disposeListener?.();
+  void invoke("auth_qr_cancel");
+});
 
 const statusText = () => {
   switch (status.value) {

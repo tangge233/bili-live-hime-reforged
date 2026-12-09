@@ -38,6 +38,13 @@ tokio = { version = "1.44.2", features = ["full"] }
 tokio-util = { version = "0.7", features = ["codec"] }
 bytes = "1"
 futures = "0.3"
+prost = "0.14.6"
+base64 = "0.23.1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+md-5 = "0.11.0"
+cookie = "0.18.3"
+percent-encoding = "2.3.2"
+url = "2.5.9"
 
 # jemalloc is available on every platform we ship except MSVC, where the
 # system allocator is used instead.
