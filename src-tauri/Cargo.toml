@@ -39,7 +39,7 @@ bytes = "1"
 futures = "0.3"
 prost = "0.14.6"
 base64 = "0.23.1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "brotli"] }
 md-5 = "0.11.0"
 cookie = "0.18.3"
 percent-encoding = "2.3.2"

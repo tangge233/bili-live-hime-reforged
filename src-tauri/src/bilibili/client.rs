@@ -105,6 +105,9 @@ impl BiliClient {
     pub fn new() -> Result<Self, ApiError> {
         let http = Client::builder()
             .user_agent(USER_AGENT)
+            // Bilibili serves the API compressed with brotli. Enabling it on
+            // the client makes reqwest advertise br and decode responses.
+            .brotli(true)
             .timeout(REQUEST_TIMEOUT)
             .connect_timeout(CONNECT_TIMEOUT)
             .build()
