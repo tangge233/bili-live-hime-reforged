@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Instant;
 
 use tauri::{AppHandle, Emitter};
 use tokio::sync::Mutex;
@@ -15,6 +16,22 @@ pub struct ConnectionState {
     pub handle: Option<JoinHandle<()>>,
 }
 
+pub struct LiveRuntime {
+    pub starting: bool,
+    pub stopping: bool,
+    pub last_change: Instant,
+}
+
+impl Default for LiveRuntime {
+    fn default() -> Self {
+        Self {
+            starting: false,
+            stopping: false,
+            last_change: Instant::now(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct QrRuntime {
     pub handle: Option<JoinHandle<()>>,
@@ -28,6 +45,7 @@ pub struct AppState {
     pub config: Mutex<AppConfig>,
     pub writer: ConfigWriter,
     pub connection: Mutex<ConnectionState>,
+    pub live: Mutex<LiveRuntime>,
     pub qr: Mutex<QrRuntime>,
 }
 
@@ -41,6 +59,7 @@ impl AppState {
             config: Mutex::new(config),
             writer,
             connection: Mutex::new(ConnectionState::default()),
+            live: Mutex::new(LiveRuntime::default()),
             qr: Mutex::new(QrRuntime::default()),
         }
     }

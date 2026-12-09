@@ -16,8 +16,6 @@ import ManagerSlideover from "@/components/ManagerSlideover.vue";
 import { useConfigStore } from "@/stores/config";
 import { useLiveStore } from "@/stores/live";
 import { useRelayStore } from "@/stores/relay";
-import { getRoomInfo } from "@/api/live";
-import { useRequestContext } from "@/composables/useRequestContext";
 
 type Panel = "account" | "manager" | "settings";
 
@@ -53,9 +51,6 @@ const managerOpen = panelModel("manager");
 
 let disposeListeners: Array<() => void> = [];
 let disposed = false;
-let statusTimer: ReturnType<typeof setInterval> | null = null;
-let statusPolling = false;
-let liveStateChangedAt = 0;
 let relaySyncTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function getCommentsWindow() {
@@ -121,62 +116,6 @@ watch(
   },
 );
 
-watch(
-  () => configStore.config.isOpenLive,
-  () => {
-    liveStateChangedAt = Date.now();
-  },
-  { immediate: true },
-);
-
-async function pollLiveStatus() {
-  if (statusPolling || liveStore.starting || liveStore.stopping) return;
-  if (!configStore.config.roomId) return;
-  if (Date.now() - liveStateChangedAt < 30_000) return;
-
-  statusPolling = true;
-  try {
-    const info = await getRoomInfo(
-      configStore.config.roomId,
-      useRequestContext(),
-    );
-    const isLive = info.live_status === 1;
-    if (isLive === configStore.config.isOpenLive) return;
-
-    if (isLive) {
-      configStore.updateConfig({
-        isOpenLive: true,
-        roomTitle:
-          typeof info.title === "string"
-            ? info.title
-            : configStore.config.roomTitle,
-        categoryId: info.parent_area_id
-          ? String(info.parent_area_id)
-          : configStore.config.categoryId,
-        areaId: info.area_id ? String(info.area_id) : configStore.config.areaId,
-      });
-      toast.add({
-        title: "检测到直播已开始",
-        description: "直播状态已与哔哩哔哩同步",
-        color: "success",
-        icon: "i-lucide-radio",
-      });
-    } else {
-      configStore.updateConfig({ isOpenLive: false, streams: [] });
-      toast.add({
-        title: "直播已结束",
-        description: "直播状态已与哔哩哔哩同步",
-        color: "info",
-        icon: "i-lucide-square",
-      });
-    }
-  } catch (error) {
-    console.error("Failed to poll live status:", error);
-  } finally {
-    statusPolling = false;
-  }
-}
-
 function retryStartStream() {
   liveStore.qrOpen = false;
   void liveStore.startStream();
@@ -229,6 +168,7 @@ onMounted(async () => {
     listen("shortcut-toggle-comments", toggleCommentsWindow),
     listen("shortcut-toggle-live", toggleLive),
     relayStore.initListeners(),
+    liveStore.initListeners(),
   ]);
 
   if (disposed) {
@@ -248,17 +188,12 @@ onMounted(async () => {
 
   if (disposed) return;
 
-  statusTimer = setInterval(() => {
-    void pollLiveStatus();
-  }, 60_000);
-
   void relayStore.sync();
 });
 
 onUnmounted(() => {
   disposed = true;
   disposeListeners.forEach((dispose) => dispose());
-  if (statusTimer) clearInterval(statusTimer);
   if (relaySyncTimer) clearTimeout(relaySyncTimer);
   void relayStore.stop();
 });

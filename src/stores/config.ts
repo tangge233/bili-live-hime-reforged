@@ -40,6 +40,10 @@ export const useConfigStore = defineStore("config", () => {
     config.value = await invoke<AppConfig>("config_get");
   }
 
+  function replace(next: AppConfig) {
+    config.value = next;
+  }
+
   function updateConfig(patch: Partial<AppConfig>) {
     // Optimistic update keeps inputs responsive; the command result is
     // authoritative and an event from Rust will overwrite this mirror.
@@ -89,6 +93,7 @@ export const useConfigStore = defineStore("config", () => {
     isInitialized,
     init,
     refresh,
+    replace,
     updateConfig,
     setCookies,
     clearAuth,

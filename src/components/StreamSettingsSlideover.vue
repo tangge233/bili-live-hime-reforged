@@ -4,11 +4,7 @@ import { useToast } from "@nuxt/ui/composables";
 import SlideoverHeader from "@/components/SlideoverHeader.vue";
 import { useConfigStore } from "@/stores/config";
 import { useLiveStore } from "@/stores/live";
-import {
-  fullStreamUrl,
-  sortStreamsBySecurity,
-  streamSecurityLabel,
-} from "@/lib/stream";
+import { fullStreamUrl, streamSecurityLabel } from "@/lib/stream";
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -21,7 +17,7 @@ const savingArea = ref(false);
 const revealed = ref<Record<string, boolean>>({});
 
 const config = computed(() => configStore.config);
-const streams = computed(() => sortStreamsBySecurity(config.value.streams));
+const streams = computed(() => config.value.streams);
 const selectedParent = computed(() =>
   config.value.areaList.find((parent) => parent.id === config.value.categoryId),
 );

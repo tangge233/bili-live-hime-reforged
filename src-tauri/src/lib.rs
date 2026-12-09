@@ -27,6 +27,7 @@ use crate::commands::auth::{
 };
 use crate::commands::config::{config_get, config_update};
 use crate::commands::danmaku::{comment_connect, comment_disconnect, comment_is_connected};
+use crate::commands::live::{live_start, live_stop, live_update_area, live_update_title};
 use crate::commands::relay::{relay_abort, relay_set_target, relay_start, relay_stop};
 use crate::state::SharedState;
 
@@ -229,6 +230,7 @@ pub fn run() {
             let state: SharedState =
                 Arc::new(state::AppState::new(app.handle().clone(), config, writer));
             config::store::spawn_writer(app.handle().clone(), state.clone(), receiver);
+            commands::live::spawn_poller(state.clone());
             app.manage(state);
 
             setup_tray(app)?;
@@ -246,6 +248,10 @@ pub fn run() {
             auth_logout,
             config_get,
             config_update,
+            live_start,
+            live_stop,
+            live_update_title,
+            live_update_area,
             comment_connect,
             comment_disconnect,
             comment_is_connected,
