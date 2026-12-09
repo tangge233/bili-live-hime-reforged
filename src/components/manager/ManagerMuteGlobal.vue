@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "@nuxt/ui/composables";
-import { getRoomSilent, setRoomSilent, type RoomSilentType } from "@/api/live";
 import { useCountdown } from "@/composables/useCountdown";
-import {
-  useRequestContext,
-  useRoomAuth,
-} from "@/composables/useRequestContext";
 
 type Status = "loading" | "error" | "success";
 type Duration = "30min" | "60min" | "permanent";
+type RoomSilentType = "off" | "wealth" | "medal" | "member";
+
+interface RoomSilent {
+  type: string;
+  level: number;
+  second: number;
+  minute: number;
+}
 
 interface GlobalMuteSettings {
   type: RoomSilentType;
@@ -66,11 +70,13 @@ function showError(error: unknown) {
 async function fetchConfig() {
   state.value = "loading";
   try {
-    const config = await getRoomSilent(
-      useRoomAuth().roomId,
-      useRequestContext(),
-    );
-    const type = config.type === "" ? "off" : config.type;
+    const config = await invoke<RoomSilent>("manager_room_silent_get");
+    const type: RoomSilentType =
+      config.type === "wealth" ||
+      config.type === "medal" ||
+      config.type === "member"
+        ? config.type
+        : "off";
     const duration = resolveDuration(config.minute);
     globalMute.value = {
       type,
@@ -110,13 +116,11 @@ async function applySilent() {
           ? 60
           : 0;
 
-    await setRoomSilent(
-      globalMute.value.type,
+    await invoke("manager_room_silent_set", {
+      kind: globalMute.value.type,
       level,
-      duration,
-      useRoomAuth(),
-      useRequestContext(),
-    );
+      minute: duration,
+    });
     countdown.reset();
     if (duration > 0) {
       countdown.setTimeLeft(duration * 60);
@@ -133,7 +137,11 @@ async function applySilent() {
 async function cancelSilent() {
   submitting.value = true;
   try {
-    await setRoomSilent("off", 1, 0, useRoomAuth(), useRequestContext());
+    await invoke("manager_room_silent_set", {
+      kind: "off",
+      level: 1,
+      minute: 0,
+    });
     countdown.reset();
     enabled.value = true;
   } catch (error) {

@@ -28,6 +28,12 @@ use crate::commands::auth::{
 use crate::commands::config::{config_get, config_update};
 use crate::commands::danmaku::{comment_connect, comment_disconnect, comment_is_connected};
 use crate::commands::live::{live_start, live_stop, live_update_area, live_update_title};
+use crate::commands::manager::{
+    manager_admin_add, manager_admin_remove, manager_admins_list, manager_blocked_word_add,
+    manager_blocked_word_remove, manager_blocked_words, manager_contribution_rank,
+    manager_room_silent_get, manager_room_silent_set, manager_silent_add, manager_silent_list,
+    manager_silent_remove, manager_silent_search,
+};
 use crate::commands::relay::{relay_abort, relay_set_target, relay_start, relay_stop};
 use crate::state::SharedState;
 
@@ -252,6 +258,19 @@ pub fn run() {
             live_stop,
             live_update_title,
             live_update_area,
+            manager_admins_list,
+            manager_admin_add,
+            manager_admin_remove,
+            manager_silent_list,
+            manager_silent_search,
+            manager_silent_add,
+            manager_silent_remove,
+            manager_room_silent_get,
+            manager_room_silent_set,
+            manager_blocked_words,
+            manager_blocked_word_add,
+            manager_blocked_word_remove,
+            manager_contribution_rank,
             comment_connect,
             comment_disconnect,
             comment_is_connected,

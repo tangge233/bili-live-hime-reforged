@@ -48,6 +48,12 @@ pub struct AdminList {
     pub session_cookies: Vec<crate::models::CookiePair>,
 }
 
+pub struct SilentUserList {
+    pub items: Vec<super::types::SilentUserDto>,
+    pub total: u64,
+    pub session_cookies: Vec<crate::models::CookiePair>,
+}
+
 pub async fn admins_all(
     client: &BiliClient,
     credentials: &Credentials,
@@ -69,6 +75,30 @@ pub async fn admins_all(
     Ok(AdminList {
         items,
         max_room_anchors_number,
+        session_cookies: first.session_cookies,
+    })
+}
+
+pub async fn silent_users_all(
+    client: &BiliClient,
+    credentials: &Credentials,
+) -> Result<SilentUserList, ApiError> {
+    let first = silent_users(client, credentials, 1).await?;
+    let total_pages = first.data.total_page.clamp(1, MAX_ADMIN_PAGES);
+    let mut items = first.data.data.unwrap_or_default();
+
+    if total_pages > 1 {
+        let requests = (2..=total_pages)
+            .map(|page| silent_users(client, credentials, page))
+            .collect::<Vec<_>>();
+        for response in join_all(requests).await {
+            items.extend(response?.data.data.unwrap_or_default());
+        }
+    }
+
+    Ok(SilentUserList {
+        items,
+        total: first.data.total.max(0) as u64,
         session_cookies: first.session_cookies,
     })
 }

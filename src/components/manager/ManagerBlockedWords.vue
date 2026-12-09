@@ -1,15 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "@nuxt/ui/composables";
-import {
-  addBlockedWords,
-  deleteBlockedWords,
-  getBlockedWords,
-} from "@/api/live";
-import {
-  useRequestContext,
-  useRoomAuth,
-} from "@/composables/useRequestContext";
+
+interface KeywordList {
+  keyword_list: { keyword: string }[];
+  max_limit: number;
+}
 
 const toast = useToast();
 
@@ -31,10 +28,8 @@ function showError(error: unknown) {
 async function fetchKeywords() {
   state.value = "loading";
   try {
-    const { keyword_list, max_limit } = await getBlockedWords(
-      useRoomAuth(),
-      useRequestContext(),
-    );
+    const { keyword_list, max_limit } =
+      await invoke<KeywordList>("manager_blocked_words");
     blockedWords.value = keyword_list.map((item) => item.keyword);
     maxLimit.value = max_limit;
     state.value = blockedWords.value.length > 0 ? "success" : "empty";
@@ -56,7 +51,7 @@ async function addWord() {
 
   adding.value = true;
   try {
-    await addBlockedWords(word, useRoomAuth(), useRequestContext());
+    await invoke("manager_blocked_word_add", { keyword: word });
     blockedWords.value = [...blockedWords.value, word];
     blockedWordInput.value = "";
     state.value = "success";
@@ -69,7 +64,7 @@ async function addWord() {
 
 async function removeWord(word: string) {
   try {
-    await deleteBlockedWords(word, useRoomAuth(), useRequestContext());
+    await invoke("manager_blocked_word_remove", { keyword: word });
     blockedWords.value = blockedWords.value.filter((item) => item !== word);
     if (blockedWords.value.length === 0) state.value = "empty";
   } catch (error) {

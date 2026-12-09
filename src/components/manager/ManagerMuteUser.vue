@@ -1,21 +1,32 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "@nuxt/ui/composables";
-import {
-  addSilentUser,
-  deleteSilentUser,
-  getSilentUserList,
-  searchUsers,
-} from "@/api/live";
 import UserSelectModal, {
   type UserSelectItem,
 } from "@/components/manager/UserSelectModal.vue";
-import { fetchAllPages, useAsyncList } from "@/composables/useAsyncList";
-import {
-  useRequestContext,
-  useRoomAuth,
-} from "@/composables/useRequestContext";
-import type { SilentUser } from "@/api/live";
+import { useAsyncList } from "@/composables/useAsyncList";
+
+interface SilentUser {
+  tuid: number;
+  tname: string;
+  uid: number;
+  name: string;
+  ctime: string;
+  face: string;
+  block_end_time: string;
+}
+
+interface SearchUser {
+  uid: number;
+  uname: string;
+  face: string;
+}
+
+interface SilentUserListResult {
+  items: SilentUser[];
+  total: number;
+}
 
 const toast = useToast();
 
@@ -46,13 +57,8 @@ const {
   status: state,
   load: fetchAllMutedUsers,
 } = useAsyncList<SilentUser>(async () => {
-  const auth = useRoomAuth();
-  const context = useRequestContext();
-
-  return fetchAllPages<SilentUser>(async (page) => {
-    const result = await getSilentUserList(page, auth, context);
-    return { items: result.data ?? [], totalPages: result.total_page };
-  });
+  const result = await invoke<SilentUserListResult>("manager_silent_list");
+  return result.items;
 }, showError);
 
 async function search() {
@@ -61,7 +67,9 @@ async function search() {
 
   searching.value = true;
   try {
-    const { items } = await searchUsers(keyword, useRequestContext());
+    const items = await invoke<SearchUser[]>("manager_silent_search", {
+      keyword,
+    });
     userList.value = items.map((user) => ({
       name: user.uname,
       id: String(user.uid),
@@ -84,12 +92,10 @@ async function confirmMute() {
   if (!pendingMute.value) return;
   submitting.value = true;
   try {
-    await addSilentUser(
-      pendingMute.value.id,
-      String(-1),
-      useRoomAuth(),
-      useRequestContext(),
-    );
+    await invoke("manager_silent_add", {
+      uid: pendingMute.value.id,
+      hour: "-1",
+    });
     muteInput.value = "";
     pendingMute.value = null;
     confirmMuteOpen.value = false;
@@ -110,11 +116,9 @@ async function confirmRevoke() {
   if (!revokeTarget.value) return;
   submitting.value = true;
   try {
-    await deleteSilentUser(
-      String(revokeTarget.value.tuid),
-      useRoomAuth(),
-      useRequestContext(),
-    );
+    await invoke("manager_silent_remove", {
+      uid: String(revokeTarget.value.tuid),
+    });
     revokeTarget.value = null;
     revokeOpen.value = false;
     await fetchAllMutedUsers();

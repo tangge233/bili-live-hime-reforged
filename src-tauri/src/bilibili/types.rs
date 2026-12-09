@@ -219,7 +219,7 @@ pub struct SearchUserDto {
     pub face: String,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Serialize, Deserialize, Default)]
 pub struct RoomSilentDto {
     #[serde(rename = "type", default)]
     pub kind: String,
@@ -233,7 +233,7 @@ pub struct RoomSilentDto {
     pub minute: u64,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Serialize, Deserialize, Default)]
 pub struct KeywordListDto {
     #[serde(default)]
     pub keyword_list: Vec<KeywordDto>,
@@ -241,7 +241,7 @@ pub struct KeywordListDto {
     pub max_limit: u64,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Serialize, Deserialize, Default)]
 pub struct KeywordDto {
     #[serde(default)]
     pub keyword: String,

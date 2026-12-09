@@ -1,18 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "@nuxt/ui/composables";
 import type { CommentUser } from "@/types/comment";
 import { useConfigStore } from "@/stores/config";
-import {
-  addRoomAdmin,
-  addSilentUser,
-  deleteRoomAdmin,
-  deleteSilentUser,
-} from "@/api/live";
-import {
-  useRequestContext,
-  useRoomAuth,
-} from "@/composables/useRequestContext";
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -58,7 +49,7 @@ async function runAction(
 function muteOneHour() {
   void runAction(
     "mute-1h",
-    () => addSilentUser(uid.value, "1", useRoomAuth(), useRequestContext()),
+    () => invoke("manager_silent_add", { uid: uid.value, hour: "1" }),
     "已禁言 1 小时",
   );
 }
@@ -66,7 +57,7 @@ function muteOneHour() {
 function muteOneDay() {
   void runAction(
     "mute-24h",
-    () => addSilentUser(uid.value, "24", useRoomAuth(), useRequestContext()),
+    () => invoke("manager_silent_add", { uid: uid.value, hour: "24" }),
     "已禁言 24 小时",
   );
 }
@@ -74,7 +65,7 @@ function muteOneDay() {
 function muteForever() {
   void runAction(
     "mute-forever",
-    () => addSilentUser(uid.value, "-1", useRoomAuth(), useRequestContext()),
+    () => invoke("manager_silent_add", { uid: uid.value, hour: "-1" }),
     "已永久禁言",
   );
 }
@@ -82,7 +73,7 @@ function muteForever() {
 function unmute() {
   void runAction(
     "unmute",
-    () => deleteSilentUser(uid.value, useRoomAuth(), useRequestContext()),
+    () => invoke("manager_silent_remove", { uid: uid.value }),
     "已解除禁言",
   );
 }
@@ -90,7 +81,7 @@ function unmute() {
 function makeAdmin() {
   void runAction(
     "admin",
-    () => addRoomAdmin(uid.value, useRoomAuth(), useRequestContext()),
+    () => invoke("manager_admin_add", { uid: uid.value }),
     "已设为房管",
   );
 }
@@ -98,7 +89,7 @@ function makeAdmin() {
 function removeAdmin() {
   void runAction(
     "remove-admin",
-    () => deleteRoomAdmin(uid.value, useRoomAuth(), useRequestContext()),
+    () => invoke("manager_admin_remove", { uid: uid.value }),
     "已撤销房管",
   );
 }

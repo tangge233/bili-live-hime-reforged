@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "@nuxt/ui/composables";
-import { addRoomAdmin, deleteRoomAdmin, getRoomAdmins } from "@/api/live";
-import { fetchAllPages, useAsyncList } from "@/composables/useAsyncList";
-import {
-  useRequestContext,
-  useRoomAuth,
-} from "@/composables/useRequestContext";
+import { useAsyncList } from "@/composables/useAsyncList";
 
 interface Admin {
   uid: number;
   uname: string;
   face: string;
   ctime: string;
+}
+
+interface AdminListResult {
+  items: Admin[];
+  maxRoomAnchorsNumber: number;
 }
 
 const toast = useToast();
@@ -40,14 +41,9 @@ const {
   status: state,
   load: fetchAllAdmins,
 } = useAsyncList<Admin>(async () => {
-  const context = useRequestContext();
-  const firstPage = await getRoomAdmins(1, context);
-  maxCount.value = firstPage.max_room_anchors_number;
-
-  return fetchAllPages<Admin>(async (page) => {
-    const result = await getRoomAdmins(page, context);
-    return { items: result.data ?? [], totalPages: result.page.total_page };
-  });
+  const result = await invoke<AdminListResult>("manager_admins_list");
+  maxCount.value = result.maxRoomAnchorsNumber;
+  return result.items;
 }, showError);
 
 function requestAppoint() {
@@ -61,7 +57,7 @@ async function confirmAppoint() {
   if (!pendingAdd.value) return;
   submitting.value = true;
   try {
-    await addRoomAdmin(pendingAdd.value, useRoomAuth(), useRequestContext());
+    await invoke("manager_admin_add", { uid: pendingAdd.value });
     adminInput.value = "";
     pendingAdd.value = "";
     confirmOpen.value = false;
@@ -82,11 +78,9 @@ async function confirmRevoke() {
   if (!pendingRevoke.value) return;
   submitting.value = true;
   try {
-    await deleteRoomAdmin(
-      String(pendingRevoke.value.uid),
-      useRoomAuth(),
-      useRequestContext(),
-    );
+    await invoke("manager_admin_remove", {
+      uid: String(pendingRevoke.value.uid),
+    });
     pendingRevoke.value = null;
     revokeOpen.value = false;
     await fetchAllAdmins();
