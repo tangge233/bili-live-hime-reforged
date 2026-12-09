@@ -192,7 +192,7 @@ pub fn spawn(
     relay_state: RelayAppState,
     mut receiver: mpsc::UnboundedReceiver<RelaySignal>,
 ) {
-    tokio::spawn(async move {
+    tauri::async_runtime::spawn(async move {
         let mut controller = Controller {
             state,
             relay_state,

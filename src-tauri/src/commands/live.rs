@@ -388,7 +388,7 @@ async fn poll_once(state: &SharedState) -> Result<(), String> {
 }
 
 pub fn spawn_poller(state: SharedState) {
-    tokio::spawn(async move {
+    tauri::async_runtime::spawn(async move {
         let mut interval = tokio::time::interval(POLL_INTERVAL);
         interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
         interval.tick().await;
