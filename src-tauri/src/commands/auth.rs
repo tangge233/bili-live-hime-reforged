@@ -9,7 +9,7 @@ use crate::config::sanitize::parse_cookie_header;
 use crate::config::store;
 use crate::state::SharedState;
 
-use super::danmaku;
+use super::{danmaku, live};
 
 const QR_CALLBACK_LIFETIME: Duration = Duration::from_secs(180);
 
@@ -284,6 +284,18 @@ pub async fn auth_qr_cancel(state: State<'_, SharedState>) -> Result<(), String>
 }
 
 #[tauri::command]
-pub async fn auth_logout(state: State<'_, SharedState>) -> Result<AppConfig, String> {
-    clear_session(state.inner()).await
+pub async fn auth_logout(
+    state: State<'_, SharedState>,
+    relay_state: State<'_, crate::relay::RelayAppState>,
+) -> Result<AppConfig, String> {
+    let state = state.inner().clone();
+
+    // Stopping the live stream is part of logging out: if it fails, keep the
+    // credentials so the user can retry instead of losing the stream key.
+    if state.config_snapshot().await.is_open_live {
+        live::stop_live(&state).await?;
+    }
+    crate::relay::stop(relay_state.inner()).await;
+
+    clear_session(&state).await
 }

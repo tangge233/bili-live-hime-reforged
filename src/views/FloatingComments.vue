@@ -4,7 +4,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { PhysicalPosition } from "@tauri-apps/api/dpi";
 import { emit, listen } from "@tauri-apps/api/event";
 import { useToast } from "@nuxt/ui/composables";
-import { useConfigStore } from "@/stores/config";
 import { useWsStore } from "@/stores/ws";
 import { useCommentFeed } from "@/composables/useCommentFeed";
 import CommentItem from "@/components/comments/CommentItem.vue";
@@ -18,9 +17,7 @@ type Feed = "comments" | "superchats" | "audience";
 const OPACITY_STORAGE_KEY = "comments-window-opacity";
 const POSITION_STORAGE_KEY = "comments-window-position";
 const LARGE_FONT_STORAGE_KEY = "comments-large-font";
-const RECONNECT_DELAY = 5000;
 
-const configStore = useConfigStore();
 const wsStore = useWsStore();
 const toast = useToast();
 
@@ -28,7 +25,6 @@ const feed = ref<Feed>("comments");
 const largeFont = ref(localStorage.getItem(LARGE_FONT_STORAGE_KEY) === "1");
 const showOpacity = ref(false);
 const opacity = ref(readOpacity());
-const visible = ref(false);
 const clickThrough = ref(false);
 
 const {
@@ -42,14 +38,9 @@ const {
   openUserActions,
 } = useCommentFeed();
 
-const attemptedCredentials = ref<string | null>(null);
-const ownsConnection = ref(false);
-
 const cleanupFns: Array<() => void> = [];
 let disposed = false;
-let credentialTimer: ReturnType<typeof setInterval> | null = null;
 let positionTimer: ReturnType<typeof setTimeout> | null = null;
-let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
 const rankActive = computed(() => feed.value === "audience");
 
@@ -156,100 +147,12 @@ async function dockCommentsWindow() {
 }
 
 async function closeWindow() {
-  visible.value = false;
   try {
     await dockCommentsWindow();
   } catch (error) {
     console.error("Failed to dock comments window:", error);
   }
 }
-
-function clearReconnect() {
-  if (reconnectTimer) {
-    clearTimeout(reconnectTimer);
-    reconnectTimer = null;
-  }
-}
-
-// `attemptedCredentials` prevents reconnecting on every reactive tick, but it
-// also used to make a dropped connection permanent. Retry on a delay instead,
-// so the floating window recovers on its own without a hot reconnect loop.
-function scheduleReconnect() {
-  if (reconnectTimer) return;
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    attemptedCredentials.value = null;
-    void connectIfPossible();
-  }, RECONNECT_DELAY);
-}
-
-async function connectIfPossible() {
-  if (!visible.value) {
-    attemptedCredentials.value = null;
-    clearReconnect();
-    return;
-  }
-
-  const { uid, roomId, roomToken } = configStore.config;
-  if (wsStore.connected || wsStore.connecting) return;
-  if (!uid || !roomId || !roomToken) return;
-
-  const credentials = `${uid}:${roomId}:${roomToken}`;
-  if (attemptedCredentials.value === credentials) return;
-
-  attemptedCredentials.value = credentials;
-  ownsConnection.value = true;
-  await wsStore.connect(uid, roomId, roomToken);
-
-  // `connect` resolves once the backend accepted the request, not once the
-  // socket is up, so only retry when nothing is in flight any more.
-  if (!wsStore.connected && !wsStore.connecting) {
-    scheduleReconnect();
-  }
-}
-
-watch(
-  () => [
-    visible.value,
-    configStore.config.uid,
-    configStore.config.roomId,
-    configStore.config.roomToken,
-    wsStore.connected,
-    wsStore.connecting,
-  ],
-  () => {
-    void connectIfPossible();
-
-    // Only disconnect connections this window opened itself. The main window
-    // may already own the shared backend connection; hiding the floating
-    // window must not tear that connection down.
-    if (!visible.value && ownsConnection.value) {
-      clearReconnect();
-      attemptedCredentials.value = null;
-      if (wsStore.connected || wsStore.connecting) {
-        void wsStore.disconnect();
-      }
-      ownsConnection.value = false;
-    }
-  },
-  { immediate: true },
-);
-
-// A connection this window owns can drop without any local state changing
-// (server restart, network loss). Watch the connection flags directly so the
-// retry is scheduled even when the credential watcher does not re-run.
-watch(
-  () => [wsStore.connected, wsStore.connecting],
-  ([connected, connecting]) => {
-    if (connected || connecting) {
-      clearReconnect();
-      return;
-    }
-    if (!visible.value || !ownsConnection.value) return;
-    if (!configStore.config.roomToken) return;
-    scheduleReconnect();
-  },
-);
 
 watch(opacity, (value) => {
   localStorage.setItem(OPACITY_STORAGE_KEY, String(value));
@@ -262,13 +165,6 @@ watch(largeFont, (value) => {
 onMounted(async () => {
   document.body.classList.add("floating-window");
 
-  try {
-    const isVisible = await getCurrentWindow().isVisible();
-    if (!disposed) visible.value = isVisible;
-  } catch (error) {
-    console.error("Failed to query comments window visibility:", error);
-  }
-
   const storedPosition = readStoredPosition();
   if (storedPosition) {
     try {
@@ -279,12 +175,6 @@ onMounted(async () => {
       console.error("Failed to restore comments window position:", error);
     }
   }
-
-  addCleanup(
-    await listen<boolean>("comments-window-visibility", (event) => {
-      visible.value = event.payload;
-    }),
-  );
 
   addCleanup(await listen("tray-toggle-click-through", toggleClickThrough));
 
@@ -319,26 +209,14 @@ onMounted(async () => {
 
   addCleanup(
     await listen("auth-cleared", () => {
-      // Rust already broadcast the cleared config; only local runtime state
-      // and any connection opened by this window still need cleaning up.
+      // Rust already stopped the shared connection and cleared the config.
       wsStore.reset();
-      void wsStore.disconnect().catch((error) => {
-        console.error("Failed to stop comments after logout:", error);
-      });
     }),
   );
-
-  credentialTimer = setInterval(() => {
-    const { uid, roomId, roomToken } = configStore.config;
-    if (uid && roomId && roomToken) return;
-    void configStore.init();
-  }, 3000);
 });
 
 onUnmounted(() => {
   disposed = true;
-  if (credentialTimer) clearInterval(credentialTimer);
-  clearReconnect();
   cleanupFns.forEach((fn) => fn());
   document.body.classList.remove("floating-window");
 });

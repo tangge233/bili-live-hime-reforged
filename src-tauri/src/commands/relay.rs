@@ -27,9 +27,3 @@ pub async fn relay_sync(
     )
     .await
 }
-
-#[tauri::command]
-pub async fn relay_stop(state: State<'_, relay::RelayAppState>) -> Result<(), String> {
-    relay::stop(state.inner()).await;
-    Ok(())
-}

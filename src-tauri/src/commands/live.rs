@@ -257,10 +257,6 @@ pub async fn stop_live(state: &SharedState) -> Result<AppConfig, String> {
 
         if config.danmaku_sync_with_live {
             danmaku::stop_connection(state).await;
-            let _ = state.app.emit(
-                "connection-closed",
-                serde_json::json!({ "status": "disconnected" }),
-            );
         }
 
         Ok::<AppConfig, String>(config)

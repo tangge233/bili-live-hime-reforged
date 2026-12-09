@@ -1,3 +1,6 @@
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
 use tauri::{Emitter, State};
 
 use crate::bilibili::room;
@@ -5,6 +8,7 @@ use crate::connection::SocketClient;
 use crate::state::SharedState;
 
 const MAX_AUTH_TOKEN_BYTES: usize = 8 * 1024;
+const RECONNECT_DELAY: Duration = Duration::from_secs(5);
 
 pub async fn start_connection(
     state: &SharedState,
@@ -30,10 +34,23 @@ pub async fn start_connection(
     }
 
     let app = state.app.clone();
+    let connected = connection.connected.clone();
     let handle = tokio::spawn(async move {
-        let client = SocketClient::new(app);
-        if let Err(error) = client.connection(uid, room, token).await {
-            eprintln!("Connection error: {error}");
+        loop {
+            let _ = app.emit(
+                "connection-connecting",
+                serde_json::json!({ "status": "connecting" }),
+            );
+            let client = SocketClient::new(app.clone());
+            if let Err(error) = client
+                .connection(uid, room, token.clone(), connected.clone())
+                .await
+            {
+                eprintln!("Connection error: {error}");
+            }
+
+            connected.store(false, Ordering::Relaxed);
+            tokio::time::sleep(RECONNECT_DELAY).await;
         }
     });
 
@@ -46,6 +63,13 @@ pub async fn stop_connection(state: &SharedState) {
     if let Some(handle) = connection.handle.take() {
         handle.abort();
     }
+    connection.connected.store(false, Ordering::Relaxed);
+    drop(connection);
+
+    let _ = state.app.emit(
+        "connection-closed",
+        serde_json::json!({ "status": "disconnected" }),
+    );
 }
 
 #[tauri::command]
@@ -62,13 +86,6 @@ pub async fn comment_connect(
 #[tauri::command]
 pub async fn comment_disconnect(state: State<'_, SharedState>) -> Result<String, String> {
     stop_connection(state.inner()).await;
-
-    // Let every window (main and floating comments) clear its local state.
-    let _ = state.app.emit(
-        "connection-closed",
-        serde_json::json!({ "status": "disconnected" }),
-    );
-
     Ok("Disconnected".to_string())
 }
 
@@ -91,10 +108,10 @@ pub async fn danmaku_send(message: String, state: State<'_, SharedState>) -> Res
 
 #[tauri::command]
 pub async fn comment_is_connected(state: State<'_, SharedState>) -> Result<bool, String> {
-    let connection = state.connection.lock().await;
-
-    Ok(connection
-        .handle
-        .as_ref()
-        .is_some_and(|handle| !handle.is_finished()))
+    Ok(state
+        .connection
+        .lock()
+        .await
+        .connected
+        .load(Ordering::Relaxed))
 }

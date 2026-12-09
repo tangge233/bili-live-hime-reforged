@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
@@ -424,6 +426,7 @@ impl SocketClient {
         uid: u64,
         room: u32,
         auth_token: String,
+        connected: Arc<AtomicBool>,
     ) -> Result<(), BoxError> {
         let mut websocket = self.open_socket().await?;
         self.send_auth(&mut websocket, uid, room, auth_token)
@@ -432,10 +435,12 @@ impl SocketClient {
         // Only report success after the authentication packet was sent. If an
         // earlier step fails, the frontend must not be left thinking that the
         // connection is healthy.
+        connected.store(true, Ordering::Relaxed);
         self.emit_connection_event("connection-success", "connected");
 
         self.run_event_loop(&mut websocket).await;
 
+        connected.store(false, Ordering::Relaxed);
         let _ = websocket.close(None).await;
         self.emit_connection_event("connection-closed", "disconnected");
 

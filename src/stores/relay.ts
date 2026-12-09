@@ -79,14 +79,6 @@ export const useRelayStore = defineStore("relay", () => {
     }
   }
 
-  async function stop() {
-    try {
-      await invoke("relay_stop");
-    } catch (error) {
-      console.error("Failed to stop relay:", error);
-    }
-  }
-
   async function restart() {
     await sync();
   }
@@ -142,7 +134,6 @@ export const useRelayStore = defineStore("relay", () => {
     phaseText,
     phaseDotClass,
     sync,
-    stop,
     restart,
     initListeners,
   };

@@ -14,7 +14,6 @@
     "build": "vue-tsc -b && vite build",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
-    "protoc": "protoc --ts_out ./src/protos/ --proto_path protos ./protos/*.proto --ts_opt eslint_disable",
     "preview": "vite preview",
     "tauri": "tauri"
   },
@@ -31,14 +30,12 @@
   "devDependencies": {
     "@iconify-json/lucide": "^1.2.164",
     "@iconify-json/simple-icons": "^1.2.105",
-    "@protobuf-ts/plugin": "^2.11.1",
     "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^26.6.11",
     "@vitejs/plugin-vue": "^6.1.1",
     "oxlint": "^1.96.0",
     "prettier": "^3.10.2",
     "prettier-plugin-tailwindcss": "^0.8.1",
-    "protoc": "^36.2.0",
     "typescript": "~5.9.3",
     "vite": "^8.4.1",
     "vue-tsc": "^3.4.1"

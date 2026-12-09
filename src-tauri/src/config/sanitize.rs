@@ -298,6 +298,16 @@ pub fn apply_secrets(mut config: AppConfig, secrets: Secrets) -> AppConfig {
     config
 }
 
+/// Re-validates an in-memory config, for example after a UI patch. Secret
+/// fields are preserved through the secret sanitizer.
+pub fn normalize(config: &AppConfig) -> AppConfig {
+    let value = serde_json::to_value(config).unwrap_or(Value::Null);
+    apply_secrets(
+        sanitize_public(Some(&value)),
+        sanitize_secrets(Some(&value)),
+    )
+}
+
 pub fn split_config(config: &AppConfig) -> (Value, Value) {
     let mut public = serde_json::to_value(config).unwrap_or(Value::Null);
     let cookies = public
@@ -430,6 +440,27 @@ mod tests {
         assert!(public.get("streams").is_none());
         assert_eq!(secrets["roomToken"], "token");
         assert_eq!(secrets["cookies"][0]["name"], "SESSDATA");
+    }
+
+    #[test]
+    fn normalize_revalidates_patch_values_and_keeps_secrets() {
+        let config = AppConfig {
+            theme: "rainbow".to_owned(),
+            relay_port: 80,
+            room_token: "token".to_owned(),
+            cookies: vec![CookiePair {
+                name: "SESSDATA".to_owned(),
+                value: "secret".to_owned(),
+            }],
+            ..AppConfig::default()
+        };
+
+        let normalized = normalize(&config);
+
+        assert_eq!(normalized.theme, "light");
+        assert_eq!(normalized.relay_port, 1024);
+        assert_eq!(normalized.room_token, "token");
+        assert_eq!(normalized.cookies.len(), 1);
     }
 
     #[test]

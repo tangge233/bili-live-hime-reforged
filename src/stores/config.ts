@@ -15,7 +15,6 @@ export const useConfigStore = defineStore("config", () => {
   const isInitialized = ref(false);
 
   let pendingInit: Promise<void> | null = null;
-  let disposeListener: (() => void) | null = null;
 
   async function init() {
     if (pendingInit) return pendingInit;
@@ -23,10 +22,9 @@ export const useConfigStore = defineStore("config", () => {
     pendingInit = (async () => {
       config.value = await invoke<AppConfig>("config_get");
 
-      const stop = await listen<AppConfig>("config-changed", (event) => {
+      await listen<AppConfig>("config-changed", (event) => {
         config.value = event.payload;
       });
-      disposeListener = stop;
 
       isInitialized.value = true;
     })().finally(() => {
@@ -68,11 +66,6 @@ export const useConfigStore = defineStore("config", () => {
     }
   }
 
-  function dispose() {
-    disposeListener?.();
-    disposeListener = null;
-  }
-
   return {
     config,
     isInitialized,
@@ -81,6 +74,5 @@ export const useConfigStore = defineStore("config", () => {
     replace,
     updateConfig,
     clearAuth,
-    dispose,
   };
 });

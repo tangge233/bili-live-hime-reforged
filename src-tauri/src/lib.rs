@@ -37,7 +37,7 @@ use crate::commands::manager::{
     manager_room_silent_get, manager_room_silent_set, manager_silent_add, manager_silent_list,
     manager_silent_remove, manager_silent_search,
 };
-use crate::commands::relay::{relay_stop, relay_sync};
+use crate::commands::relay::relay_sync;
 use crate::state::SharedState;
 
 static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);
@@ -288,7 +288,6 @@ pub fn run() {
             comment_is_connected,
             danmaku_send,
             relay_sync,
-            relay_stop,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application");

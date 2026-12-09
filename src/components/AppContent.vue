@@ -4,7 +4,6 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useToast } from "@nuxt/ui/composables";
 import { useConfigStore } from "@/stores/config";
 import { useWsStore } from "@/stores/ws";
-import { useLiveStore } from "@/stores/live";
 import AppTitlebar from "@/components/AppTitlebar.vue";
 import LoadingScreen from "@/screens/LoadingScreen.vue";
 import LoginScreen from "@/screens/LoginScreen.vue";
@@ -23,7 +22,6 @@ const isCommentsWindow = (() => {
 
 const configStore = useConfigStore();
 const wsStore = useWsStore();
-const liveStore = useLiveStore();
 const toast = useToast();
 
 const authState = ref<AuthState>("loading");
@@ -81,13 +79,8 @@ async function performLogout() {
 
   loggingOut.value = true;
   try {
-    if (configStore.config.isOpenLive) {
-      await liveStore.stopStream();
-      // stopStream reports its own error and leaves isOpenLive untouched. Do
-      // not discard the credentials if the stream is still running.
-      if (configStore.config.isOpenLive) return;
-    }
-
+    // Rust stops the stream and the relay, then clears the session. If the
+    // stream cannot be stopped, the command fails and credentials stay.
     await configStore.clearAuth();
     authState.value = "login";
     logoutConfirmOpen.value = false;

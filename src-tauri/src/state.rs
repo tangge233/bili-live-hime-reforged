@@ -1,5 +1,6 @@
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter};
 use tokio::sync::Mutex;
@@ -12,9 +13,18 @@ use crate::config::store::ConfigWriter;
 use crate::models::CookiePair;
 use crate::relay::RelaySignal;
 
-#[derive(Default)]
 pub struct ConnectionState {
     pub handle: Option<JoinHandle<()>>,
+    pub connected: Arc<AtomicBool>,
+}
+
+impl Default for ConnectionState {
+    fn default() -> Self {
+        Self {
+            handle: None,
+            connected: Arc::new(AtomicBool::new(false)),
+        }
+    }
 }
 
 pub struct LiveRuntime {
@@ -49,6 +59,8 @@ pub struct AppState {
     pub live: Mutex<LiveRuntime>,
     pub qr: Mutex<QrRuntime>,
     pub relay_signals: tokio::sync::mpsc::UnboundedSender<RelaySignal>,
+    // Coalesces high-frequency config edits into one event per burst.
+    config_event_seq: AtomicU64,
 }
 
 pub type SharedState = Arc<AppState>;
@@ -69,6 +81,7 @@ impl AppState {
             live: Mutex::new(LiveRuntime::default()),
             qr: Mutex::new(QrRuntime::default()),
             relay_signals,
+            config_event_seq: AtomicU64::new(0),
         }
     }
 
@@ -88,17 +101,26 @@ impl AppState {
         }
     }
 
-    /// Applies a mutation, broadcasts the new config to every window and
-    /// schedules a debounced write.
-    pub async fn set_config(&self, mutate: impl FnOnce(&mut AppConfig)) -> AppConfig {
+    /// Applies a mutation and schedules a debounced write without emitting an
+    /// event. High-frequency callers pair this with schedule_config_event to
+    /// coalesce a burst of edits.
+    pub async fn set_config_quiet(&self, mutate: impl FnOnce(&mut AppConfig)) -> AppConfig {
         let config = {
             let mut guard = self.config.lock().await;
             mutate(&mut guard);
             guard.clone()
         };
 
-        let _ = self.app.emit("config-changed", &config);
         self.writer.schedule();
+        config
+    }
+
+    /// Applies a mutation, broadcasts the new config to every window and
+    /// schedules a debounced write.
+    pub async fn set_config(&self, mutate: impl FnOnce(&mut AppConfig)) -> AppConfig {
+        let config = self.set_config_quiet(mutate).await;
+        self.config_event_seq.fetch_add(1, Ordering::Relaxed);
+        let _ = self.app.emit("config-changed", &config);
         config
     }
 
@@ -109,4 +131,19 @@ impl AppState {
         self.set_config(|config| config.merge_cookies(cookies))
             .await;
     }
+}
+
+/// Broadcasts the latest config once a burst of edits has gone quiet.
+pub fn schedule_config_event(state: SharedState) {
+    let sequence = state.config_event_seq.fetch_add(1, Ordering::Relaxed) + 1;
+
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        if state.config_event_seq.load(Ordering::Relaxed) != sequence {
+            return;
+        }
+
+        let config = state.config_snapshot().await;
+        let _ = state.app.emit("config-changed", &config);
+    });
 }

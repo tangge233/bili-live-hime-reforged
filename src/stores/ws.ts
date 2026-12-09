@@ -128,6 +128,47 @@ export const useWsStore = defineStore("ws", () => {
     onlineCount.value = 0;
   }
 
+  async function connect(uid: number, room: number, token: string) {
+    connecting.value = true;
+    try {
+      await invoke("comment_connect", { uid, room, token });
+    } catch (error) {
+      const message = String(error);
+      if (!message.includes("Already connected")) {
+        toast.add({
+          title: "连接弹幕失败",
+          description: message,
+          color: "error",
+          icon: "i-lucide-circle-alert",
+        });
+      }
+
+      try {
+        connected.value = await invoke<boolean>("comment_is_connected");
+      } catch {
+        connected.value = false;
+      }
+      connecting.value = false;
+    }
+  }
+
+  async function disconnect() {
+    connecting.value = true;
+    try {
+      await invoke("comment_disconnect");
+      connected.value = false;
+      connecting.value = false;
+    } catch (error) {
+      toast.add({
+        title: "断开弹幕失败",
+        description: String(error),
+        color: "error",
+        icon: "i-lucide-circle-alert",
+      });
+      connecting.value = false;
+    }
+  }
+
   async function initListeners(): Promise<() => void> {
     try {
       const isConnected = await invoke<boolean>("comment_is_connected");
@@ -160,6 +201,13 @@ export const useWsStore = defineStore("ws", () => {
     // The Rust side owns the Bilibili protocol: JSON parsing, command
     // dispatch, protobuf decoding and field normalization all happen there.
     // This listener only routes already-normalized events into the UI state.
+    const unlistenConnecting = await listen<ConnectionEvent>(
+      "connection-connecting",
+      () => {
+        connecting.value = true;
+      },
+    );
+
     const unlistenMessage = await listen<DanmakuEvent>(
       "danmaku-event",
       (event) => {
@@ -226,60 +274,11 @@ export const useWsStore = defineStore("ws", () => {
     return () => {
       unlistenSuccess();
       unlistenClosed();
+      unlistenConnecting();
       unlistenMessage();
       unlistenCleared();
       unlistenError();
     };
-  }
-
-  async function connect(uid: number, room: number, token: string) {
-    connecting.value = true;
-    try {
-      await invoke("comment_connect", {
-        uid,
-        room,
-        token,
-      });
-    } catch (error) {
-      const message = String(error);
-      if (!message.includes("Already connected")) {
-        toast.add({
-          title: "连接弹幕失败",
-          description: message,
-          color: "error",
-          icon: "i-lucide-circle-alert",
-        });
-      }
-      try {
-        const isConnected = await invoke<boolean>("comment_is_connected");
-        connected.value = isConnected;
-        connecting.value = false;
-      } catch (statusError) {
-        console.error(
-          "Failed to query comment connection status:",
-          statusError,
-        );
-        connected.value = false;
-        connecting.value = false;
-      }
-    }
-  }
-
-  async function disconnect() {
-    connecting.value = true;
-    try {
-      await invoke("comment_disconnect");
-      connecting.value = false;
-      connected.value = false;
-    } catch (error) {
-      toast.add({
-        title: "断开弹幕失败",
-        description: String(error),
-        color: "error",
-        icon: "i-lucide-circle-alert",
-      });
-      connecting.value = false;
-    }
   }
 
   return {

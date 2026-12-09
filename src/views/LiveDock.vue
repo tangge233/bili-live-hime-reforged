@@ -195,7 +195,6 @@ onUnmounted(() => {
   disposed = true;
   disposeListeners.forEach((dispose) => dispose());
   if (relaySyncTimer) clearTimeout(relaySyncTimer);
-  void relayStore.stop();
 });
 </script>
 
