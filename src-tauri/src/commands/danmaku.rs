@@ -1,5 +1,6 @@
 use tauri::{Emitter, State};
 
+use crate::bilibili::room;
 use crate::connection::SocketClient;
 use crate::state::SharedState;
 
@@ -69,6 +70,23 @@ pub async fn comment_disconnect(state: State<'_, SharedState>) -> Result<String,
     );
 
     Ok("Disconnected".to_string())
+}
+
+#[tauri::command]
+pub async fn danmaku_send(message: String, state: State<'_, SharedState>) -> Result<(), String> {
+    let message = message.trim();
+    if message.is_empty() {
+        return Err("弹幕不能为空".to_owned());
+    }
+
+    let state = state.inner().clone();
+    let credentials = state.credentials().await;
+    let response = room::send_comment(&state.client, &credentials, message)
+        .await
+        .map_err(|error| error.to_string())?;
+    state.apply_session_cookies(&response.session_cookies).await;
+
+    Ok(())
 }
 
 #[tauri::command]

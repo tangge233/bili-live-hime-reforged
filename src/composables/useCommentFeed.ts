@@ -1,11 +1,6 @@
 import { ref } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "@nuxt/ui/composables";
-import { sendComment } from "@/api/live";
-import {
-  useRequestContext,
-  useRoomAuth,
-  useWbiKeys,
-} from "@/composables/useRequestContext";
 import type { CommentUser } from "@/types/comment";
 
 /**
@@ -28,12 +23,7 @@ export function useCommentFeed() {
 
     sending.value = true;
     try {
-      await sendComment(
-        message,
-        useRoomAuth(),
-        useWbiKeys(),
-        useRequestContext(),
-      );
+      await invoke("danmaku_send", { message });
       newMessage.value = "";
     } catch (error) {
       toast.add({

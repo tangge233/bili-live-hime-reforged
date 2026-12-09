@@ -2,7 +2,7 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { type AppConfig, DEFAULT_CONFIG, type AppCookie } from "@/types/config";
+import { type AppConfig, DEFAULT_CONFIG } from "@/types/config";
 import { useWsStore } from "@/stores/ws";
 
 /**
@@ -59,10 +59,6 @@ export const useConfigStore = defineStore("config", () => {
       });
   }
 
-  function setCookies(cookies: AppCookie[]) {
-    updateConfig({ cookies });
-  }
-
   async function clearAuth() {
     const ws = useWsStore();
     try {
@@ -70,17 +66,6 @@ export const useConfigStore = defineStore("config", () => {
     } finally {
       ws.reset();
     }
-  }
-
-  function getCookieString(): string {
-    const cookies = config.value.cookies;
-    if (!cookies || cookies.length === 0) return "";
-    return cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; ");
-  }
-
-  function getCookie(name: string): string | null {
-    const cookie = config.value.cookies.find((item) => item.name === name);
-    return cookie ? cookie.value : null;
   }
 
   function dispose() {
@@ -95,10 +80,7 @@ export const useConfigStore = defineStore("config", () => {
     refresh,
     replace,
     updateConfig,
-    setCookies,
     clearAuth,
-    getCookieString,
-    getCookie,
     dispose,
   };
 });

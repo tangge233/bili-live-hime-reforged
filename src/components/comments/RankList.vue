@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { ContributionRankItem } from "@/api/live";
+import type { ContributionRankItem } from "@/types/rank";
 import { useContributionRank } from "@/composables/useContributionRank";
 
 const props = withDefaults(

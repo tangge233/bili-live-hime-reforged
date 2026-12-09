@@ -27,21 +27,6 @@
           "url": "https://github.com/Rsplwe/bili-live-hime/*"
         }
       ]
-    },
-    {
-      "identifier": "http:default",
-      "allow": [
-        {
-          "url": "https://passport.bilibili.com/*"
-        },
-        {
-          "url": "https://api.bilibili.com/*"
-        },
-        {
-          "url": "https://api.live.bilibili.com/*"
-        }
-      ],
-      "deny": []
     }
   ]
 }

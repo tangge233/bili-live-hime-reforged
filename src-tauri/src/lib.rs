@@ -26,7 +26,9 @@ use crate::commands::auth::{
     auth_login_cookie, auth_logout, auth_qr_cancel, auth_qr_start, bootstrap,
 };
 use crate::commands::config::{config_get, config_update};
-use crate::commands::danmaku::{comment_connect, comment_disconnect, comment_is_connected};
+use crate::commands::danmaku::{
+    comment_connect, comment_disconnect, comment_is_connected, danmaku_send,
+};
 use crate::commands::live::{live_start, live_stop, live_update_area, live_update_title};
 use crate::commands::manager::{
     manager_admin_add, manager_admin_remove, manager_admins_list, manager_blocked_word_add,
@@ -223,7 +225,6 @@ fn setup_global_shortcuts(app: &tauri::App) {
 pub fn run() {
     let app = tauri::Builder::default()
         .manage(Arc::new(Mutex::new(relay::RelayState::default())))
-        .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
@@ -274,6 +275,7 @@ pub fn run() {
             comment_connect,
             comment_disconnect,
             comment_is_connected,
+            danmaku_send,
             relay_start,
             relay_stop,
             relay_set_target,
