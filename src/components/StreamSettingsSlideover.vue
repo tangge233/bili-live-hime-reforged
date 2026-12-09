@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useToast } from "@nuxt/ui/composables";
-import SlideoverHeader from "@/components/SlideoverHeader.vue";
+import AppBottomSheet from "@/components/AppBottomSheet.vue";
 import { useConfigStore } from "@/stores/config";
 import { useLiveStore } from "@/stores/live";
 import { fullStreamUrl, streamSecurityLabel } from "@/lib/stream";
@@ -101,22 +101,10 @@ function toggleKey(type: string) {
 </script>
 
 <template>
-  <USlideover
+  <AppBottomSheet
     v-model:open="open"
-    :close="false"
     title="开播设置"
-    description="标题、分区与推流信息"
-    :ui="{
-      content: 'w-full max-w-none',
-      body: 'space-y-4 p-3',
-    }">
-    <template #header="{ close }">
-      <SlideoverHeader
-        title="开播设置"
-        description="标题、分区与推流信息"
-        @back="close" />
-    </template>
-
+    description="标题、分区与推流信息">
     <template #body>
       <div class="space-y-4">
         <section class="space-y-2">
@@ -281,5 +269,5 @@ function toggleKey(type: string) {
         </template>
       </div>
     </template>
-  </USlideover>
+  </AppBottomSheet>
 </template>

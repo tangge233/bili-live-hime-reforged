@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useToast } from "@nuxt/ui/composables";
-import SlideoverHeader from "@/components/SlideoverHeader.vue";
+import AppBottomSheet from "@/components/AppBottomSheet.vue";
 import { useConfigStore } from "@/stores/config";
 
 const open = defineModel<boolean>("open", { default: false });
@@ -45,20 +45,10 @@ async function logout() {
 </script>
 
 <template>
-  <USlideover
+  <AppBottomSheet
     v-model:open="open"
-    :close="false"
     title="账号"
-    description="当前登录信息"
-    :ui="{
-      content: 'w-full max-w-none',
-      body: 'space-y-4 p-3',
-      footer: 'p-3',
-    }">
-    <template #header="{ close }">
-      <SlideoverHeader title="账号" description="当前登录信息" @back="close" />
-    </template>
-
+    description="当前登录信息">
     <template #body>
       <section
         class="flex flex-col items-center gap-2 rounded-xl border border-default bg-elevated/30 px-4 py-6">
@@ -152,5 +142,5 @@ async function logout() {
         :loading="loggingOut"
         @click="logout" />
     </template>
-  </USlideover>
+  </AppBottomSheet>
 </template>

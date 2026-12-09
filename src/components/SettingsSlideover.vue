@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useToast } from "@nuxt/ui/composables";
-import SlideoverHeader from "@/components/SlideoverHeader.vue";
+import AppBottomSheet from "@/components/AppBottomSheet.vue";
 import { useConfigStore } from "@/stores/config";
 import { useRelayStore } from "@/stores/relay";
 
@@ -133,19 +133,10 @@ function openExternal(url: string) {
 </script>
 
 <template>
-  <USlideover
+  <AppBottomSheet
     v-model:open="open"
-    :close="false"
     title="设置"
-    description="外观与关于"
-    :ui="{
-      content: 'w-full max-w-none',
-      body: 'space-y-4 p-3',
-    }">
-    <template #header="{ close }">
-      <SlideoverHeader title="设置" description="外观与关于" @back="close" />
-    </template>
-
+    description="外观与关于">
     <template #body>
       <section class="rounded-xl border border-default bg-elevated/30 p-3">
         <div class="flex items-center justify-between gap-3">
@@ -421,5 +412,5 @@ function openExternal(url: string) {
         <p class="text-[10px] text-dimmed">Created by Rsplwe</p>
       </section>
     </template>
-  </USlideover>
+  </AppBottomSheet>
 </template>
