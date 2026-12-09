@@ -64,8 +64,6 @@ pub struct RoomIdDto {
 #[derive(Debug, Deserialize, Default)]
 pub struct RoomInfoDto {
     #[serde(default)]
-    pub room_id: u64,
-    #[serde(default)]
     pub live_status: i64,
     #[serde(default)]
     pub title: String,
@@ -149,8 +147,6 @@ pub struct ProtocolDto {
 pub struct PageDto {
     #[serde(default)]
     pub total_page: i64,
-    #[serde(default)]
-    pub total_count: i64,
 }
 
 #[derive(Debug, Deserialize, Default)]

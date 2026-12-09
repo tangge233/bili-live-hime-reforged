@@ -199,10 +199,7 @@ async fn start_live_inner(state: &SharedState) -> Result<LiveStartResult, String
     })
 }
 
-#[tauri::command]
-pub async fn live_start(state: State<'_, SharedState>) -> Result<LiveStartResult, String> {
-    let state = state.inner().clone();
-
+pub async fn start_live(state: &SharedState) -> Result<LiveStartResult, String> {
     {
         let mut runtime = state.live.lock().await;
         if runtime.starting {
@@ -210,23 +207,26 @@ pub async fn live_start(state: State<'_, SharedState>) -> Result<LiveStartResult
         }
         runtime.starting = true;
     }
-    emit_live_state(&state).await;
+    emit_live_state(state).await;
 
-    let result = start_live_inner(&state).await;
+    let result = start_live_inner(state).await;
 
     {
         let mut runtime = state.live.lock().await;
         runtime.starting = false;
         runtime.last_change = Instant::now();
     }
-    emit_live_state(&state).await;
+    emit_live_state(state).await;
 
     result
 }
 
 #[tauri::command]
-pub async fn live_stop(state: State<'_, SharedState>) -> Result<AppConfig, String> {
-    let state = state.inner().clone();
+pub async fn live_start(state: State<'_, SharedState>) -> Result<LiveStartResult, String> {
+    start_live(state.inner()).await
+}
+
+pub async fn stop_live(state: &SharedState) -> Result<AppConfig, String> {
     let config = state.config_snapshot().await;
     if !config.is_open_live {
         return Ok(config);
@@ -239,7 +239,7 @@ pub async fn live_stop(state: State<'_, SharedState>) -> Result<AppConfig, Strin
         }
         runtime.stopping = true;
     }
-    emit_live_state(&state).await;
+    emit_live_state(state).await;
 
     let result = async {
         let credentials = state.credentials().await;
@@ -256,7 +256,7 @@ pub async fn live_stop(state: State<'_, SharedState>) -> Result<AppConfig, Strin
             .await;
 
         if config.danmaku_sync_with_live {
-            danmaku::stop_connection(&state).await;
+            danmaku::stop_connection(state).await;
             let _ = state.app.emit(
                 "connection-closed",
                 serde_json::json!({ "status": "disconnected" }),
@@ -272,9 +272,14 @@ pub async fn live_stop(state: State<'_, SharedState>) -> Result<AppConfig, Strin
         runtime.stopping = false;
         runtime.last_change = Instant::now();
     }
-    emit_live_state(&state).await;
+    emit_live_state(state).await;
 
     result
+}
+
+#[tauri::command]
+pub async fn live_stop(state: State<'_, SharedState>) -> Result<AppConfig, String> {
+    stop_live(state.inner()).await
 }
 
 #[tauri::command]

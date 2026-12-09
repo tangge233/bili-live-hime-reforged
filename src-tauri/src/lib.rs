@@ -5,6 +5,7 @@ mod connection;
 mod danmaku;
 mod models;
 mod relay;
+mod relay_controller;
 mod state;
 mod storage;
 mod utils;
@@ -36,7 +37,7 @@ use crate::commands::manager::{
     manager_room_silent_get, manager_room_silent_set, manager_silent_add, manager_silent_list,
     manager_silent_remove, manager_silent_search,
 };
-use crate::commands::relay::{relay_abort, relay_set_target, relay_start, relay_stop};
+use crate::commands::relay::{relay_stop, relay_sync};
 use crate::state::SharedState;
 
 static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);
@@ -224,7 +225,6 @@ fn setup_global_shortcuts(app: &tauri::App) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
-        .manage(Arc::new(Mutex::new(relay::RelayState::default())))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
@@ -234,10 +234,21 @@ pub fn run() {
 
             let config = config::store::load(app.handle());
             let (writer, receiver) = config::store::ConfigWriter::channel();
-            let state: SharedState =
-                Arc::new(state::AppState::new(app.handle().clone(), config, writer));
+            let (relay_signals, relay_receiver) = tokio::sync::mpsc::unbounded_channel();
+            let state: SharedState = Arc::new(state::AppState::new(
+                app.handle().clone(),
+                config,
+                writer,
+                relay_signals,
+            ));
+            let relay_state: relay::RelayAppState =
+                Arc::new(Mutex::new(relay::RelayState::default()));
+
             config::store::spawn_writer(app.handle().clone(), state.clone(), receiver);
             commands::live::spawn_poller(state.clone());
+            relay_controller::spawn(state.clone(), relay_state.clone(), relay_receiver);
+
+            app.manage(relay_state);
             app.manage(state);
 
             setup_tray(app)?;
@@ -276,10 +287,8 @@ pub fn run() {
             comment_disconnect,
             comment_is_connected,
             danmaku_send,
-            relay_start,
+            relay_sync,
             relay_stop,
-            relay_set_target,
-            relay_abort,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application");

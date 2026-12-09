@@ -10,6 +10,7 @@ use crate::bilibili::Credentials;
 use crate::config::model::AppConfig;
 use crate::config::store::ConfigWriter;
 use crate::models::CookiePair;
+use crate::relay::RelaySignal;
 
 #[derive(Default)]
 pub struct ConnectionState {
@@ -47,12 +48,18 @@ pub struct AppState {
     pub connection: Mutex<ConnectionState>,
     pub live: Mutex<LiveRuntime>,
     pub qr: Mutex<QrRuntime>,
+    pub relay_signals: tokio::sync::mpsc::UnboundedSender<RelaySignal>,
 }
 
 pub type SharedState = Arc<AppState>;
 
 impl AppState {
-    pub fn new(app: AppHandle, config: AppConfig, writer: ConfigWriter) -> Self {
+    pub fn new(
+        app: AppHandle,
+        config: AppConfig,
+        writer: ConfigWriter,
+        relay_signals: tokio::sync::mpsc::UnboundedSender<RelaySignal>,
+    ) -> Self {
         Self {
             app,
             client: BiliClient::new().expect("failed to build HTTP client"),
@@ -61,6 +68,7 @@ impl AppState {
             connection: Mutex::new(ConnectionState::default()),
             live: Mutex::new(LiveRuntime::default()),
             qr: Mutex::new(QrRuntime::default()),
+            relay_signals,
         }
     }
 

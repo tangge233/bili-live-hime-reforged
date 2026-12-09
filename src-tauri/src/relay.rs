@@ -42,12 +42,20 @@ struct RelayStatusEvent {
     running: bool,
 }
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct RelayStreamEvent {
-    event: &'static str,
-    reason: &'static str,
-    session: u64,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RelayStreamKind {
+    Started,
+    Ended,
+}
+
+/// Internal signal consumed by the relay controller to start or stop a live
+/// session. It is separate from the UI status events so business decisions do
+/// not depend on the WebView event bus.
+#[derive(Debug, Clone)]
+pub struct RelaySignal {
+    pub event: RelayStreamKind,
+    pub reason: String,
+    pub session: u64,
 }
 
 enum SessionEnd {
@@ -74,15 +82,17 @@ fn emit_status(
     );
 }
 
-fn emit_stream(app: &AppHandle, event: &'static str, reason: &'static str, session: u64) {
-    let _ = app.emit(
-        "relay-stream",
-        RelayStreamEvent {
-            event,
-            reason,
-            session,
-        },
-    );
+fn send_stream_signal(
+    signals: &mpsc::UnboundedSender<RelaySignal>,
+    event: RelayStreamKind,
+    reason: &'static str,
+    session: u64,
+) {
+    let _ = signals.send(RelaySignal {
+        event,
+        reason: reason.to_owned(),
+        session,
+    });
 }
 
 fn validate_port(port: u16) -> Result<(), String> {
@@ -119,6 +129,7 @@ pub async fn start(
     state: &RelayAppState,
     port: u16,
     key: String,
+    signals: mpsc::UnboundedSender<RelaySignal>,
 ) -> Result<(), String> {
     validate_port(port)?;
     validate_stream_key(&key)?;
@@ -135,7 +146,7 @@ pub async fn start(
 
     let task_state = state.clone();
     let handle = tokio::spawn(async move {
-        run(app, port, key, control_rx).await;
+        run(app, port, key, control_rx, signals).await;
         // A fatal error must release the slot so the frontend can retry.
         let mut guard = task_state.lock().await;
         if guard.generation == generation {
@@ -202,13 +213,19 @@ pub async fn abort(state: &RelayAppState, session: u64) -> Result<(), String> {
         .map_err(|_| "推流转发已停止".to_string())
 }
 
-async fn run(app: AppHandle, port: u16, key: String, mut control: mpsc::Receiver<RelayControl>) {
+async fn run(
+    app: AppHandle,
+    port: u16,
+    key: String,
+    mut control: mpsc::Receiver<RelayControl>,
+    signals: mpsc::UnboundedSender<RelaySignal>,
+) {
     let ingest_url = format!("rtmp://127.0.0.1:{port}/live/{key}");
     let mut session = 0u64;
 
     loop {
         session = session.wrapping_add(1);
-        match run_session(&app, &ingest_url, session, &mut control).await {
+        match run_session(&app, &ingest_url, session, &mut control, &signals).await {
             SessionEnd::Stop => return,
             SessionEnd::Fatal => return,
             SessionEnd::Restart => sleep(RESTART_DELAY).await,
@@ -221,6 +238,7 @@ async fn run_session(
     ingest_url: &str,
     session: u64,
     control: &mut mpsc::Receiver<RelayControl>,
+    signals: &mpsc::UnboundedSender<RelaySignal>,
 ) -> SessionEnd {
     emit_status(app, "listening", "等待 OBS 推流", session, true);
 
@@ -289,7 +307,7 @@ async fn run_session(
         return SessionEnd::Restart;
     }
 
-    emit_stream(app, "started", "obs", session);
+    send_stream_signal(signals, RelayStreamKind::Started, "obs", session);
     emit_status(
         app,
         "detected",
@@ -307,13 +325,13 @@ async fn run_session(
                 match message {
                     Some(RelayControl::Stop) | None => {
                         stop_ingest(&mut ingest).await;
-                        emit_stream(app, "ended", "relay", session);
+                        send_stream_signal(signals, RelayStreamKind::Ended, "relay", session);
                         emit_status(app, "stopped", "推流转发已停止", session, false);
                         return SessionEnd::Stop;
                     }
                     Some(RelayControl::Abort { session: target_session }) if target_session == session => {
                         stop_ingest(&mut ingest).await;
-                        emit_stream(app, "ended", "relay", session);
+                        send_stream_signal(signals, RelayStreamKind::Ended, "relay", session);
                         return SessionEnd::Restart;
                     }
                     Some(RelayControl::Target { session: target_session, url }) if target_session == session => {
@@ -326,7 +344,7 @@ async fn run_session(
                 match read {
                     Ok(0) => {
                         stop_ingest(&mut ingest).await;
-                        emit_stream(app, "ended", "obs", session);
+                        send_stream_signal(signals, RelayStreamKind::Ended, "obs", session);
                         return SessionEnd::Restart;
                     }
                     Ok(size) => {
@@ -334,14 +352,14 @@ async fn run_session(
                         if pending.len() > MAX_PENDING_BYTES {
                             stop_ingest(&mut ingest).await;
                             emit_status(app, "error", "推流数据积压过多，已中断本次转发", session, true);
-                            emit_stream(app, "ended", "error", session);
+                            send_stream_signal(signals, RelayStreamKind::Ended, "error", session);
                             return SessionEnd::Restart;
                         }
                     }
                     Err(error) => {
                         stop_ingest(&mut ingest).await;
                         emit_status(app, "error", format!("读取 OBS 流失败: {error}"), session, true);
-                        emit_stream(app, "ended", "error", session);
+                        send_stream_signal(signals, RelayStreamKind::Ended, "error", session);
                         return SessionEnd::Restart;
                     }
                 }
@@ -349,7 +367,7 @@ async fn run_session(
             _ = &mut deadline => {
                 stop_ingest(&mut ingest).await;
                 emit_status(app, "error", "等待开播超时，已中断本次转发", session, true);
-                emit_stream(app, "ended", "error", session);
+                send_stream_signal(signals, RelayStreamKind::Ended, "error", session);
                 return SessionEnd::Restart;
             }
         }
@@ -357,7 +375,7 @@ async fn run_session(
 
     let Some(url) = target else {
         stop_ingest(&mut ingest).await;
-        emit_stream(app, "ended", "error", session);
+        send_stream_signal(signals, RelayStreamKind::Ended, "error", session);
         return SessionEnd::Restart;
     };
 
@@ -366,7 +384,7 @@ async fn run_session(
         Err(error) => {
             stop_ingest(&mut ingest).await;
             emit_status(app, "error", error, session, true);
-            emit_stream(app, "ended", "error", session);
+            send_stream_signal(signals, RelayStreamKind::Ended, "error", session);
             return SessionEnd::Restart;
         }
     };
@@ -375,7 +393,7 @@ async fn run_session(
         stop_ingest(&mut ingest).await;
         let _ = push.kill().await;
         emit_status(app, "error", "无法打开转发进程输入", session, true);
-        emit_stream(app, "ended", "error", session);
+        send_stream_signal(signals, RelayStreamKind::Ended, "error", session);
         return SessionEnd::Restart;
     };
 
@@ -389,7 +407,7 @@ async fn run_session(
             session,
             true,
         );
-        emit_stream(app, "ended", "error", session);
+        send_stream_signal(signals, RelayStreamKind::Ended, "error", session);
         return SessionEnd::Restart;
     }
     pending.clear();
@@ -410,19 +428,19 @@ async fn run_session(
             read = stdout.read(&mut chunk) => {
                 match read {
                     Ok(0) => {
-                        emit_stream(app, "ended", "obs", session);
+                        send_stream_signal(signals, RelayStreamKind::Ended, "obs", session);
                         break SessionEnd::Restart;
                     }
                     Ok(size) => {
                         if let Err(error) = stdin.write_all(&chunk[..size]).await {
                             emit_status(app, "error", format!("写入转发进程失败: {error}"), session, true);
-                            emit_stream(app, "ended", "error", session);
+                            send_stream_signal(signals, RelayStreamKind::Ended, "error", session);
                             break SessionEnd::Restart;
                         }
                     }
                     Err(error) => {
                         emit_status(app, "error", format!("读取 OBS 流失败: {error}"), session, true);
-                        emit_stream(app, "ended", "error", session);
+                        send_stream_signal(signals, RelayStreamKind::Ended, "error", session);
                         break SessionEnd::Restart;
                     }
                 }
@@ -434,7 +452,7 @@ async fn run_session(
                     Err(error) => format!("等待转发进程失败: {error}"),
                 };
                 emit_status(app, "error", message, session, true);
-                emit_stream(app, "ended", "error", session);
+                send_stream_signal(signals, RelayStreamKind::Ended, "error", session);
                 break SessionEnd::Restart;
             }
         }

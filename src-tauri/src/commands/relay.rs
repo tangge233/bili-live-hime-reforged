@@ -1,36 +1,35 @@
 use tauri::{AppHandle, State};
 
 use crate::relay;
+use crate::state::SharedState;
 
+/// Reconciles the relay runner with the current config. The coordinator, not
+/// the WebView, decides when OBS should start or stop a live session.
 #[tauri::command]
-pub async fn relay_start(
+pub async fn relay_sync(
     app: AppHandle,
     state: State<'_, relay::RelayAppState>,
-    port: u16,
-    key: String,
+    shared: State<'_, SharedState>,
 ) -> Result<(), String> {
-    relay::start(app, state.inner(), port, key).await
+    let config = shared.config_snapshot().await;
+    relay::stop(state.inner()).await;
+
+    if !config.relay_enabled {
+        return Ok(());
+    }
+
+    relay::start(
+        app,
+        state.inner(),
+        config.relay_port,
+        config.relay_stream_key,
+        shared.relay_signals.clone(),
+    )
+    .await
 }
 
 #[tauri::command]
 pub async fn relay_stop(state: State<'_, relay::RelayAppState>) -> Result<(), String> {
     relay::stop(state.inner()).await;
     Ok(())
-}
-
-#[tauri::command]
-pub async fn relay_set_target(
-    state: State<'_, relay::RelayAppState>,
-    session: u64,
-    url: String,
-) -> Result<(), String> {
-    relay::set_target(state.inner(), session, url).await
-}
-
-#[tauri::command]
-pub async fn relay_abort(
-    state: State<'_, relay::RelayAppState>,
-    session: u64,
-) -> Result<(), String> {
-    relay::abort(state.inner(), session).await
 }

@@ -28,7 +28,6 @@ pub struct ParentArea {
     pub list: Vec<Area>,
 }
 
-#[allow(dead_code)] // used by the live and relay command layers
 impl Stream {
     pub fn security_rank(&self) -> u8 {
         let address = self.address.trim().to_ascii_lowercase();
@@ -40,14 +39,6 @@ impl Stream {
             2
         } else {
             3
-        }
-    }
-
-    pub fn security_label(&self) -> Option<&'static str> {
-        match self.security_rank() {
-            0 => Some("TLS"),
-            1 => Some("SRT"),
-            _ => None,
         }
     }
 
@@ -66,7 +57,6 @@ impl Stream {
     }
 }
 
-#[allow(dead_code)] // used by the live and relay command layers
 pub fn sort_streams(mut streams: Vec<Stream>) -> Vec<Stream> {
     streams.sort_by(|left, right| {
         left.security_rank()
@@ -123,8 +113,9 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["rtmps", "srt", "rtmp-1"]
         );
-        assert_eq!(sorted[0].security_label(), Some("TLS"));
-        assert_eq!(sorted[1].security_label(), Some("SRT"));
-        assert_eq!(sorted[2].security_label(), None);
+        assert_eq!(
+            sorted.iter().map(Stream::security_rank).collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
     }
 }

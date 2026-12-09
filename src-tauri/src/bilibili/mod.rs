@@ -1,7 +1,3 @@
-// The HTTP endpoints are wired into Tauri commands incrementally. Remove this
-// allow once the live and room-management command layers are in place.
-#![allow(dead_code)]
-
 pub mod auth;
 pub mod client;
 pub mod manager;
