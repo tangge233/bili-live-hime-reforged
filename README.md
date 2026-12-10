@@ -2,12 +2,14 @@
 
 [![GitHub License](https://img.shields.io/github/license/Rsplwe/bili-live-hime?style=flat-square)](https://github.com/Rsplwe/bili-live-hime/blob/main/LICENSE) [![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/Rsplwe/bili-live-hime/publish-to-manual-release.yml?branch=main&style=flat-square)](https://github.com/Rsplwe/bili-live-hime/actions/workflows/publish-to-manual-release.yml)
 
-官方直播姬的轻量化、跨平台替代工具，支持 Windows / Linux / MacOS。
+官方直播姬的轻量化替代工具，支持 Linux / macOS。
 
 界面采用窄竖条直播控制台：开播、推流信息与实时弹幕常驻同屏，账号、房间管理与设置收进二级侧边面板；弹幕也可拆分为独立悬浮窗。
 
 > [!WARNING]
 > 原则上获取推流码需满足粉丝数≥5000人条件（见[受限原因](https://www.bilibili.com/blackboard/activity-pSrb2KQb6G.html)），但部分平台客观情况无法在 B 站开播（Linux 无官方客户端）。
+>
+> Windows 有官方直播姬客户端，请直接使用官方客户端；本软件不提供 Windows 支持。
 >
 > 本软件仅适用于在官方生态受限的平台使用，并需要严格遵守 B 站官方直播规范，并且自行承担可能的封禁风险。
 >

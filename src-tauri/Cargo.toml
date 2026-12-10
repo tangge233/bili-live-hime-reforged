@@ -8,9 +8,8 @@ edition = "2021"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
-# The `_lib` suffix may seem redundant but it is necessary
-# to make the lib name unique and wouldn't conflict with the bin name.
-# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+# The `_lib` suffix makes the lib name unique and avoids conflicts with the
+# bin name.
 name = "bili_live_hime_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
@@ -45,14 +44,7 @@ cookie = "0.18.3"
 percent-encoding = "2.3.2"
 url = "2.5.9"
 tauri-plugin-dialog = "2"
-
-# jemalloc is available on every platform we ship except MSVC, where it does
-# not build; mimalloc is used there instead.
-[target.'cfg(not(target_env = "msvc"))'.dependencies]
 tikv-jemallocator = "0.6"
-
-[target.'cfg(target_env = "msvc")'.dependencies]
-mimalloc = { version = "0.1", default-features = false }
 
 # Used to probe for the AppIndicator runtime before creating a tray icon.
 # Without the shared library libappindicator panics, which would abort the

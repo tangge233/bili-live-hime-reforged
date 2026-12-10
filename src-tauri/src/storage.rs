@@ -136,15 +136,6 @@ fn write_private_atomic(path: &Path, contents: &str) -> Result<(), String> {
             .map_err(|e| format!("failed to sync {}: {e}", tmp.display()))?;
         drop(file);
 
-        #[cfg(windows)]
-        {
-            // std::fs::rename cannot replace an existing file on Windows.
-            if path.exists() {
-                fs::remove_file(path)
-                    .map_err(|e| format!("failed to replace {}: {e}", path.display()))?;
-            }
-        }
-
         fs::rename(&tmp, path).map_err(|e| format!("failed to replace {}: {e}", path.display()))?;
 
         #[cfg(unix)]

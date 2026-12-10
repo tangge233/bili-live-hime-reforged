@@ -52,10 +52,6 @@ jobs:
             args: ""
           - platform: "ubuntu-26.04-arm"
             args: ""
-          - platform: "windows-latest"
-            args: ""
-          - platform: "windows-11-arm"
-            args: ""
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -73,7 +69,7 @@ jobs:
       - name: install Rust stable
         uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
-          # Those targets are only used on macos runners so it's in an `if` to slightly speed up windows and linux builds.
+          # Those targets are only used on macos runners so it's in an `if` to slightly speed up linux builds.
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: install dependencies (ubuntu only)
