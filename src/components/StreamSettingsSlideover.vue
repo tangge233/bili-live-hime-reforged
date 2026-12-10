@@ -3,6 +3,8 @@ import { computed, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "@nuxt/ui/composables";
 import AppBottomSheet from "@/components/AppBottomSheet.vue";
+import LiveAnnouncementEditor from "@/components/LiveAnnouncementEditor.vue";
+import LiveCoverEditor from "@/components/LiveCoverEditor.vue";
 import { useConfigStore } from "@/stores/config";
 import { useLiveStore } from "@/stores/live";
 import { fullStreamUrl, streamSecurityLabel } from "@/lib/stream";
@@ -200,7 +202,9 @@ function toggleKey(type: string) {
                 :loading="savingTitle"
                 :disabled="config.roomTitle.trim() === ''"
                 @click="saveTitle" />
-              <UPopover v-model:open="titleHistoryOpen" :content="{ align: 'end' }">
+              <UPopover
+                v-model:open="titleHistoryOpen"
+                :content="{ align: 'end' }">
                 <UButton
                   size="sm"
                   square
@@ -234,7 +238,9 @@ function toggleKey(type: string) {
                           @click="removeHistoryTitle(title)" />
                       </div>
                     </div>
-                    <p v-else class="px-2 py-3 text-center text-[10px] text-dimmed">
+                    <p
+                      v-else
+                      class="px-2 py-3 text-center text-[10px] text-dimmed">
                       暂无历史标题
                     </p>
                   </div>
@@ -282,7 +288,7 @@ function toggleKey(type: string) {
               <div
                 v-for="item in areaHistoryItems"
                 :key="item.id"
-                class="inline-flex items-center gap-0.5 rounded-full border py-0.5 pl-2 pr-0.5 transition-colors"
+                class="inline-flex items-center gap-0.5 rounded-full border py-0.5 pr-0.5 pl-2 transition-colors"
                 :class="
                   config.areaId === item.id
                     ? 'border-primary/40 bg-primary/10'
@@ -311,6 +317,11 @@ function toggleKey(type: string) {
             </div>
           </div>
         </section>
+
+        <USeparator label="公告与封面" />
+
+        <LiveAnnouncementEditor v-if="open" />
+        <LiveCoverEditor v-if="open" />
 
         <div class="flex gap-1.5">
           <UButton
