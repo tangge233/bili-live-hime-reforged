@@ -5,21 +5,13 @@ defineProps<{
 }>();
 
 defineEmits<{
-  back: [];
+  collapse: [];
 }>();
 </script>
 
 <template>
   <div class="flex min-w-0 flex-1 items-center gap-2">
-    <UButton
-      color="neutral"
-      variant="soft"
-      size="xs"
-      icon="i-lucide-arrow-left"
-      label="返回"
-      aria-label="返回直播台"
-      @click="$emit('back')" />
-    <div class="min-w-0">
+    <div class="min-w-0 flex-1">
       <h2 class="truncate text-sm font-semibold text-highlighted">
         {{ title }}
       </h2>
@@ -27,5 +19,13 @@ defineEmits<{
         {{ description }}
       </p>
     </div>
+    <UButton
+      color="neutral"
+      variant="soft"
+      size="xs"
+      icon="i-lucide-chevron-down"
+      label="收起"
+      aria-label="收起面板"
+      @click="$emit('collapse')" />
   </div>
 </template>

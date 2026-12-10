@@ -26,27 +26,22 @@ const props = withDefaults(
     :description="props.description"
     :ui="{
       overlay:
-        'fixed inset-x-0 bottom-0 top-10 bg-black/40 backdrop-blur-[2px] dark:bg-black/60',
+        'fixed inset-x-0 bottom-0 top-10 bg-black/40 backdrop-blur-[2px] dark:bg-black/60 data-[state=open]:animate-[fade-in_240ms_cubic-bezier(0.16,1,0.3,1)] data-[state=closed]:animate-[fade-out_180ms_cubic-bezier(0.4,0,1,1)]',
       content:
-        'fixed inset-x-0 bottom-0 h-[80vh] min-h-[420px] overflow-hidden rounded-t-2xl border-t border-default bg-default shadow-[0_-16px_40px_rgba(0,0,0,0.18)] dark:shadow-[0_-16px_40px_rgba(0,0,0,0.55)]',
-      header: 'min-h-0 px-3 pt-2 pb-1.5',
+        'fixed inset-x-0 bottom-0 h-[80vh] min-h-[420px] overflow-hidden rounded-t-2xl border-t border-default bg-default shadow-[0_-16px_40px_rgba(0,0,0,0.18)] dark:shadow-[0_-16px_40px_rgba(0,0,0,0.55)] data-[state=open]:animate-[slide-in-from-bottom_300ms_cubic-bezier(0.16,1,0.3,1)] data-[state=closed]:animate-[slide-out-to-bottom_220ms_cubic-bezier(0.4,0,0.2,1)]',
+      header: 'min-h-0 px-3 py-2',
       body: props.bodyClass,
       footer: props.footerClass,
     }">
     <template #header="{ close }">
-      <div class="flex w-full min-w-0 flex-col">
-        <div
-          aria-hidden="true"
-          class="mx-auto mb-1.5 h-1 w-10 rounded-full bg-accented" />
-        <SlideoverHeader
-          :title="props.title"
-          :description="props.description"
-          @back="close" />
-      </div>
+      <SlideoverHeader
+        :title="props.title"
+        :description="props.description"
+        @collapse="close" />
     </template>
 
     <template #body="{ close }">
-      <slot :close="close" />
+      <slot name="body" :close="close" />
     </template>
 
     <template v-if="$slots.footer" #footer>
