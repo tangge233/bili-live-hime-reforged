@@ -1,9 +1,9 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter};
-use tokio::sync::Mutex;
+use tokio::sync::{mpsc, Mutex};
 use tokio::task::JoinHandle;
 
 use crate::bilibili::client::BiliClient;
@@ -59,8 +59,8 @@ pub struct AppState {
     pub live: Mutex<LiveRuntime>,
     pub qr: Mutex<QrRuntime>,
     pub relay_signals: tokio::sync::mpsc::UnboundedSender<RelaySignal>,
-    // Coalesces high-frequency config edits into one event per burst.
-    config_event_seq: AtomicU64,
+    /// High-frequency config edits are coalesced by a single broadcast worker.
+    config_events: mpsc::UnboundedSender<()>,
 }
 
 pub type SharedState = Arc<AppState>;
@@ -71,6 +71,7 @@ impl AppState {
         config: AppConfig,
         writer: ConfigWriter,
         relay_signals: tokio::sync::mpsc::UnboundedSender<RelaySignal>,
+        config_events: mpsc::UnboundedSender<()>,
     ) -> Self {
         Self {
             app,
@@ -81,7 +82,7 @@ impl AppState {
             live: Mutex::new(LiveRuntime::default()),
             qr: Mutex::new(QrRuntime::default()),
             relay_signals,
-            config_event_seq: AtomicU64::new(0),
+            config_events,
         }
     }
 
@@ -119,7 +120,6 @@ impl AppState {
     /// schedules a debounced write.
     pub async fn set_config(&self, mutate: impl FnOnce(&mut AppConfig)) -> AppConfig {
         let config = self.set_config_quiet(mutate).await;
-        self.config_event_seq.fetch_add(1, Ordering::Relaxed);
         let _ = self.app.emit("config-changed", &config);
         config
     }
@@ -139,7 +139,6 @@ impl AppState {
         };
 
         self.writer.schedule();
-        self.config_event_seq.fetch_add(1, Ordering::Relaxed);
         let _ = self.app.emit("config-changed", &config);
         Some(config)
     }
@@ -153,17 +152,20 @@ impl AppState {
     }
 }
 
-/// Broadcasts the latest config once a burst of edits has gone quiet.
-pub fn schedule_config_event(state: SharedState) {
-    let sequence = state.config_event_seq.fetch_add(1, Ordering::Relaxed) + 1;
+/// Queues a debounced config broadcast without spawning a task per edit.
+pub fn schedule_config_event(state: &SharedState) {
+    let _ = state.config_events.send(());
+}
 
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        if state.config_event_seq.load(Ordering::Relaxed) != sequence {
-            return;
+/// Runs the single debounce loop behind `schedule_config_event`.
+pub fn spawn_config_events(state: SharedState, mut receiver: mpsc::UnboundedReceiver<()>) {
+    tauri::async_runtime::spawn(async move {
+        while receiver.recv().await.is_some() {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            while receiver.try_recv().is_ok() {}
+
+            let config = state.config_snapshot().await;
+            let _ = state.app.emit("config-changed", &config);
         }
-
-        let config = state.config_snapshot().await;
-        let _ = state.app.emit("config-changed", &config);
     });
 }

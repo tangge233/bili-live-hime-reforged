@@ -43,7 +43,7 @@ pub async fn config_update(
             *config = normalize(config);
         })
         .await;
-    schedule_config_event(state);
+    schedule_config_event(&state);
 
     Ok(config)
 }

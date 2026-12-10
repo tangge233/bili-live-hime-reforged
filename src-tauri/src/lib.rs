@@ -246,16 +246,19 @@ pub fn run() {
             let config = config::store::load(app.handle());
             let (writer, receiver) = config::store::ConfigWriter::channel();
             let (relay_signals, relay_receiver) = tokio::sync::mpsc::unbounded_channel();
+            let (config_events, config_event_receiver) = tokio::sync::mpsc::unbounded_channel();
             let state: SharedState = Arc::new(state::AppState::new(
                 app.handle().clone(),
                 config,
                 writer,
                 relay_signals,
+                config_events,
             ));
             let relay_state: relay::RelayAppState =
                 Arc::new(Mutex::new(relay::RelayState::default()));
 
             config::store::spawn_writer(app.handle().clone(), state.clone(), receiver);
+            state::spawn_config_events(state.clone(), config_event_receiver);
             commands::live::spawn_poller(state.clone());
             relay_controller::spawn(state.clone(), relay_state.clone(), relay_receiver);
 
