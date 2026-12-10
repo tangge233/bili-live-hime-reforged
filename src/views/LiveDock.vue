@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  onMounted,
+  onUnmounted,
+  reactive,
+  ref,
+  watch,
+} from "vue";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -9,15 +17,25 @@ import AppRail from "@/components/AppRail.vue";
 import LiveControl from "@/components/LiveControl.vue";
 import DanmakuPanel from "@/components/DanmakuPanel.vue";
 import StatusBar from "@/components/StatusBar.vue";
-import StreamSettingsSlideover from "@/components/StreamSettingsSlideover.vue";
-import SettingsSlideover from "@/components/SettingsSlideover.vue";
-import AccountSlideover from "@/components/AccountSlideover.vue";
-import ManagerSlideover from "@/components/ManagerSlideover.vue";
 import { useConfigStore } from "@/stores/config";
 import { useLiveStore } from "@/stores/live";
 import { useRelayStore } from "@/stores/relay";
 
 type Panel = "account" | "manager" | "settings";
+
+// Load the overlay panels on first use so they stay out of the startup bundle.
+const StreamSettingsSlideover = defineAsyncComponent(
+  () => import("@/components/StreamSettingsSlideover.vue"),
+);
+const SettingsSlideover = defineAsyncComponent(
+  () => import("@/components/SettingsSlideover.vue"),
+);
+const AccountSlideover = defineAsyncComponent(
+  () => import("@/components/AccountSlideover.vue"),
+);
+const ManagerSlideover = defineAsyncComponent(
+  () => import("@/components/ManagerSlideover.vue"),
+);
 
 defineEmits<{
   logout: [];
@@ -31,6 +49,12 @@ const toast = useToast();
 const activePanel = ref<Panel | null>(null);
 const streamSettingsOpen = ref(false);
 const commentsDetached = ref(false);
+const loadedPanels = reactive<Record<Panel, boolean>>({
+  account: false,
+  manager: false,
+  settings: false,
+});
+const streamSettingsLoaded = ref(false);
 
 function panelModel(panel: Panel) {
   return computed({
@@ -99,7 +123,13 @@ async function dockCommentsWindow() {
 }
 
 function openPanel(panel: Panel) {
+  loadedPanels[panel] = true;
   activePanel.value = activePanel.value === panel ? null : panel;
+}
+
+function openStreamSettings() {
+  streamSettingsLoaded.value = true;
+  streamSettingsOpen.value = true;
 }
 
 watch(
@@ -211,7 +241,7 @@ onUnmounted(() => {
         @show-floating="showCommentsWindow" />
 
       <main class="flex min-h-0 min-w-0 flex-1 flex-col">
-        <LiveControl @open-settings="streamSettingsOpen = true" />
+        <LiveControl @open-settings="openStreamSettings" />
         <DanmakuPanel
           :detached="commentsDetached"
           @detach="showCommentsWindow"
@@ -222,10 +252,17 @@ onUnmounted(() => {
 
     <StatusBar />
 
-    <StreamSettingsSlideover v-model:open="streamSettingsOpen" />
-    <SettingsSlideover v-model:open="settingsOpen" />
-    <AccountSlideover v-model:open="accountOpen" @logout="$emit('logout')" />
-    <ManagerSlideover v-model:open="managerOpen" />
+    <StreamSettingsSlideover
+      v-if="streamSettingsLoaded"
+      v-model:open="streamSettingsOpen" />
+    <SettingsSlideover
+      v-if="loadedPanels.settings"
+      v-model:open="settingsOpen" />
+    <AccountSlideover
+      v-if="loadedPanels.account"
+      v-model:open="accountOpen"
+      @logout="$emit('logout')" />
+    <ManagerSlideover v-if="loadedPanels.manager" v-model:open="managerOpen" />
 
     <UModal
       v-model:open="liveStore.qrOpen"
