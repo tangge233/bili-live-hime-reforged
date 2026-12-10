@@ -1,6 +1,14 @@
-name: "publish"
+name: "release"
 
-on: workflow_dispatch
+# Immutable release pipeline: a pushed `v*` tag opens a draft release,
+# every platform uploads its assets to the draft, and the final publish step
+# locks them — with immutable releases enabled, assets and the tag can no
+# longer be modified after publication.
+on:
+  push:
+    tags:
+      - "v*"
+
 jobs:
   create-release:
     permissions:
@@ -20,6 +28,13 @@ jobs:
       - name: get version
         run: echo "PACKAGE_VERSION=$(node -p "require('./package.json').version")" >> $GITHUB_ENV
 
+      - name: verify tag matches package.json
+        run: |
+          if [ "v${PACKAGE_VERSION}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match package.json version ${PACKAGE_VERSION} (expected v${PACKAGE_VERSION})"
+            exit 1
+          fi
+
       - name: create release
         id: create-release
         uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410 # v6
@@ -28,8 +43,8 @@ jobs:
             const { data } = await github.rest.repos.createRelease({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              tag_name: `LiveHime-v${process.env.PACKAGE_VERSION}`,
-              name: `LiveHime v${process.env.PACKAGE_VERSION}`,
+              tag_name: process.env.GITHUB_REF_NAME,
+              name: process.env.GITHUB_REF_NAME,
               body: '',
               draft: true,
               prerelease: false
