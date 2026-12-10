@@ -18,7 +18,10 @@ jobs:
       release_id: ${{ steps.create-release.outputs.result }}
 
     steps:
+      # Full history and tags are required by the git-cliff step below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
 
       - name: setup node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -35,9 +38,18 @@ jobs:
             exit 1
           fi
 
+      - name: generate release notes
+        id: changelog
+        uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
+        with:
+          config: cliff.toml
+          args: --latest --strip all
+
       - name: create release
         id: create-release
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          RELEASE_NOTES: ${{ steps.changelog.outputs.changelog }}
         with:
           script: |
             const { data } = await github.rest.repos.createRelease({
@@ -45,7 +57,7 @@ jobs:
               repo: context.repo.repo,
               tag_name: process.env.GITHUB_REF_NAME,
               name: process.env.GITHUB_REF_NAME,
-              body: '',
+              body: process.env.RELEASE_NOTES,
               draft: true,
               prerelease: false
             })
