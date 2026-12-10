@@ -6,6 +6,8 @@ use reqwest::header::{HeaderMap, ACCEPT, CONTENT_TYPE, COOKIE, ORIGIN, REFERER, 
 use reqwest::multipart;
 use reqwest::{Client, Method};
 use serde::de::DeserializeOwned;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 use serde_json::Value;
 
 use crate::models::CookiePair;
@@ -16,6 +18,23 @@ const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 const SESSION_COOKIE_NAMES: [&str; 2] = ["SESSDATA", "bili_jct"];
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The shared Bilibili envelope. Keeping `data` as a borrowed raw slice avoids
+/// building a full JSON tree only to deserialize it again.
+#[derive(Deserialize)]
+struct RawEnvelope<'a> {
+    code: i64,
+    #[serde(default)]
+    message: Option<Value>,
+    #[serde(borrow, default)]
+    data: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct ErrorMessage {
+    #[serde(default)]
+    message: Option<Value>,
+}
 
 #[derive(Debug, Clone)]
 pub struct ApiError {
@@ -118,10 +137,10 @@ impl BiliClient {
         Ok(Self { http })
     }
 
-    async fn send_value(
+    async fn fetch_body(
         &self,
         spec: RequestSpec<'_>,
-    ) -> Result<(Value, Vec<CookiePair>), ApiError> {
+    ) -> Result<(String, Vec<CookiePair>), ApiError> {
         let mut request = self
             .http
             .request(spec.method, &spec.url)
@@ -167,19 +186,11 @@ impl BiliClient {
             )));
         }
 
-        let value: Value = if body.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_str(&body).map_err(|_| {
-                ApiError::new(format!("API returned malformed JSON (HTTP {status})"))
-            })?
-        };
-
         if !status.is_success() {
-            let message = value
-                .get("message")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
+            let message = serde_json::from_str::<ErrorMessage>(&body)
+                .ok()
+                .and_then(|payload| payload.message)
+                .and_then(|message| message.as_str().map(str::to_owned))
                 .unwrap_or_else(|| {
                     status
                         .canonical_reason()
@@ -189,7 +200,7 @@ impl BiliClient {
             return Err(ApiError::new(format!("HTTP {status}: {message}")));
         }
 
-        Ok((value, session_cookies))
+        Ok((body, session_cookies))
     }
 
     /// Sends a request that uses the shared code/message/data envelope.
@@ -197,30 +208,26 @@ impl BiliClient {
         &self,
         spec: RequestSpec<'_>,
     ) -> Result<ApiResponse<T>, ApiError> {
-        let (value, session_cookies) = self.send_value(spec).await?;
-        let object = value
-            .as_object()
-            .ok_or_else(|| ApiError::new("API returned an unexpected response body"))?;
-        let code = object
-            .get("code")
-            .and_then(Value::as_i64)
-            .ok_or_else(|| ApiError::new("API returned an unexpected response body"))?;
+        let (body, session_cookies) = self.fetch_body(spec).await?;
+        let envelope: RawEnvelope = serde_json::from_str(&body)
+            .map_err(|_| ApiError::new("API returned an unexpected response body"))?;
 
-        if code != 0 {
-            let message = object
-                .get("message")
+        if envelope.code != 0 {
+            let message = envelope
+                .message
+                .as_ref()
                 .and_then(Value::as_str)
                 .unwrap_or("Unknown Error");
             return Err(ApiError::new(format!(
-                "API Request Error: {message} ({code})"
+                "API Request Error: {message} ({})",
+                envelope.code
             )));
         }
 
-        let data = object
-            .get("data")
-            .filter(|value| !value.is_null())
+        let data = envelope
+            .data
             .ok_or_else(|| ApiError::new("API returned an unexpected response body"))?;
-        let data = serde_json::from_value(data.clone())
+        let data = serde_json::from_str(data.get())
             .map_err(|error| ApiError::new(format!("API response decode error: {error}")))?;
 
         Ok(ApiResponse {
@@ -234,13 +241,58 @@ impl BiliClient {
         &self,
         spec: RequestSpec<'_>,
     ) -> Result<ApiResponse<T>, ApiError> {
-        let (value, session_cookies) = self.send_value(spec).await?;
-        let data = serde_json::from_value(value)
+        let (body, session_cookies) = self.fetch_body(spec).await?;
+        let data = serde_json::from_str(&body)
             .map_err(|error| ApiError::new(format!("API response decode error: {error}")))?;
 
         Ok(ApiResponse {
             data,
             session_cookies,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Deserialize)]
+    struct Data {
+        mid: u64,
+    }
+
+    #[test]
+    fn parses_success_envelope_with_borrowed_data() {
+        let raw = r#"{"code":0,"message":"0","data":{"mid":42}}"#;
+        let envelope: RawEnvelope = serde_json::from_str(raw).unwrap();
+
+        assert_eq!(envelope.code, 0);
+        let data: Data = serde_json::from_str(envelope.data.unwrap().get()).unwrap();
+        assert_eq!(data.mid, 42);
+    }
+
+    #[test]
+    fn treats_null_data_as_missing() {
+        let raw = r#"{"code":0,"message":"0","data":null}"#;
+        let envelope: RawEnvelope = serde_json::from_str(raw).unwrap();
+        assert!(envelope.data.is_none());
+    }
+
+    #[test]
+    fn reads_error_message() {
+        let raw = r#"{"code":-101,"message":"账号未登录"}"#;
+        let envelope: RawEnvelope = serde_json::from_str(raw).unwrap();
+        assert_eq!(envelope.code, -101);
+        assert_eq!(
+            envelope.message.as_ref().and_then(Value::as_str),
+            Some("账号未登录")
+        );
+
+        let raw = r#"{"message":"服务错误"}"#;
+        let error: ErrorMessage = serde_json::from_str(raw).unwrap();
+        assert_eq!(
+            error.message.as_ref().and_then(Value::as_str),
+            Some("服务错误")
+        );
     }
 }
