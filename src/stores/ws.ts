@@ -37,6 +37,8 @@ type DanmakuEvent =
 
 const MAX_REGULAR_MESSAGES = 500;
 const MAX_SUPER_CHATS = 200;
+// Coalesce bursts so Vue and the chat list update at most ~20 times per second.
+const MESSAGE_BATCH_INTERVAL = 50;
 
 let nextMessageId = 0;
 
@@ -89,13 +91,27 @@ export const useWsStore = defineStore("ws", () => {
   const onlineCount = ref(0);
 
   const toast = useToast();
+  let pendingMessages: Comment[] = [];
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function flushRegularMessages() {
+    flushTimer = null;
+    if (pendingMessages.length === 0) return;
+
+    const incoming = pendingMessages;
+    pendingMessages = [];
+    const merged = regularMessages.value.concat(incoming);
+    regularMessages.value =
+      merged.length > MAX_REGULAR_MESSAGES
+        ? merged.slice(merged.length - MAX_REGULAR_MESSAGES)
+        : merged;
+  }
 
   function pushRegular(comment: Comment) {
-    regularMessages.value = appendBounded(
-      regularMessages.value,
-      comment,
-      MAX_REGULAR_MESSAGES,
-    );
+    pendingMessages.push(comment);
+    if (flushTimer === null) {
+      flushTimer = setTimeout(flushRegularMessages, MESSAGE_BATCH_INTERVAL);
+    }
   }
 
   function pushSuperChat(comment: Comment) {
@@ -107,6 +123,11 @@ export const useWsStore = defineStore("ws", () => {
   }
 
   function resetMessages() {
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    pendingMessages = [];
     regularMessages.value = [];
     superChats.value = [];
   }
