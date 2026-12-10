@@ -10,8 +10,8 @@ use crate::models::{Area, ParentArea};
 use super::client::{ApiError, ApiResponse, BiliClient, RequestBody, RequestSpec};
 use super::sign::{app_sign, enc_wbi};
 use super::types::{
-    LiveVersionDto, MasterInfoDto, ParentAreaDto, PreLiveInfoDto, RoomIdDto, RoomInfoDto,
-    RoomTokenDto, StartLiveResponse, UploadImageDto,
+    LiveVersionDto, MasterInfoDto, ParentAreaDto, RoomIdDto, RoomInfoDto, RoomTokenDto,
+    StartLiveResponse, UploadImageDto,
 };
 use super::{Credentials, API_BASE, LIVE_BASE, LIVE_ORIGIN};
 
@@ -278,7 +278,7 @@ pub async fn update_pre_live_info(
     client: &BiliClient,
     credentials: &Credentials,
     cover: &str,
-) -> Result<ApiResponse<PreLiveInfoDto>, ApiError> {
+) -> Result<ApiResponse<Value>, ApiError> {
     let body = form(&[
         ("platform", "pc_link"),
         ("mobi_app", "pc_link"),

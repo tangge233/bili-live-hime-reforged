@@ -36,10 +36,7 @@ use crate::commands::config::{
 use crate::commands::danmaku::{
     comment_connect, comment_disconnect, comment_is_connected, danmaku_send,
 };
-use crate::commands::live::{
-    live_announcement_get, live_announcement_update, live_cover_get, live_cover_update, live_start,
-    live_stop, live_update_area, live_update_title,
-};
+use crate::commands::live::{live_start, live_stop};
 use crate::commands::manager::{
     manager_admin_add, manager_admin_remove, manager_admins_list, manager_blocked_word_add,
     manager_blocked_word_remove, manager_blocked_words, manager_contribution_rank,
@@ -47,6 +44,10 @@ use crate::commands::manager::{
     manager_silent_remove, manager_silent_search,
 };
 use crate::commands::relay::relay_sync;
+use crate::commands::room_settings::{
+    live_announcement_get, live_announcement_update, live_cover_get, live_cover_update,
+    live_update_area, live_update_title,
+};
 use crate::state::SharedState;
 
 static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);

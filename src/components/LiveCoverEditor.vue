@@ -5,13 +5,10 @@ import { useToast } from "@nuxt/ui/composables";
 
 interface CoverInfo {
   cover: string;
-  allowUploadCoverTime: number;
 }
 
 interface CoverUpdateResult {
   cover: string;
-  auditStatus: number;
-  auditReason: string;
 }
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -85,7 +82,7 @@ async function onFileChange(event: Event) {
     cover.value = result.cover;
     toast.add({
       title: "封面已提交审核",
-      description: result.auditReason || "审核通过后会在直播间展示",
+      description: "审核通过后会在直播间展示",
       color: "success",
       icon: "i-lucide-image-up",
     });

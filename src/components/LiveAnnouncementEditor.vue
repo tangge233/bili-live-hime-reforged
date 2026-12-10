@@ -5,7 +5,6 @@ import { useToast } from "@nuxt/ui/composables";
 
 interface Announcement {
   content: string;
-  ctime: string;
 }
 
 const MAX_LENGTH = 60;
