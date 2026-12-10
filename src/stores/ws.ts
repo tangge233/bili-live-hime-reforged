@@ -141,6 +141,46 @@ export const useWsStore = defineStore("ws", () => {
     });
   }
 
+  function handleEvent(payload: DanmakuEvent) {
+    switch (payload.type) {
+      case "comment": {
+        const data = payload.comment;
+        const comment = toComment(data);
+
+        if (data.kind === "superchat") {
+          pushSuperChat(comment);
+          toast.add({
+            title: `醒目留言 ¥${data.amount ?? 0}`,
+            description: `${data.username}：${data.message}`,
+            color: "warning",
+            icon: "i-lucide-sparkles",
+            duration: 6000,
+          });
+        } else {
+          pushRegular(comment);
+        }
+        break;
+      }
+      case "watched":
+        watchedUser.value = payload.watched;
+        break;
+      case "online":
+        onlineCount.value = payload.online;
+        break;
+      case "guardBuy":
+        toast.add({
+          title: "大航海",
+          description: `${payload.username || "用户"} 开通了${guardName(
+            payload.guardLevel,
+          )}`,
+          color: "warning",
+          icon: "i-lucide-anchor",
+          duration: 5000,
+        });
+        break;
+    }
+  }
+
   function reset() {
     connected.value = false;
     connecting.value = false;
@@ -229,47 +269,11 @@ export const useWsStore = defineStore("ws", () => {
       },
     );
 
-    const unlistenMessage = await listen<DanmakuEvent>(
-      "danmaku-event",
+    const unlistenMessage = await listen<DanmakuEvent[]>(
+      "danmaku-events",
       (event) => {
-        const payload = event.payload;
-
-        switch (payload.type) {
-          case "comment": {
-            const data = payload.comment;
-            const comment = toComment(data);
-
-            if (data.kind === "superchat") {
-              pushSuperChat(comment);
-              toast.add({
-                title: `醒目留言 ¥${data.amount ?? 0}`,
-                description: `${data.username}：${data.message}`,
-                color: "warning",
-                icon: "i-lucide-sparkles",
-                duration: 6000,
-              });
-            } else {
-              pushRegular(comment);
-            }
-            break;
-          }
-          case "watched":
-            watchedUser.value = payload.watched;
-            break;
-          case "online":
-            onlineCount.value = payload.online;
-            break;
-          case "guardBuy":
-            toast.add({
-              title: "大航海",
-              description: `${payload.username || "用户"} 开通了${guardName(
-                payload.guardLevel,
-              )}`,
-              color: "warning",
-              icon: "i-lucide-anchor",
-              duration: 5000,
-            });
-            break;
+        for (const payload of event.payload) {
+          handleEvent(payload);
         }
       },
     );

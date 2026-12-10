@@ -7,6 +7,7 @@ use futures::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use tokio::net::TcpStream;
+use tokio::sync::mpsc;
 use tokio::time::{interval, timeout, MissedTickBehavior};
 use tokio_tungstenite::{
     connect_async_with_config,
@@ -15,6 +16,7 @@ use tokio_tungstenite::{
 };
 use tokio_util::codec::{Decoder, Encoder};
 
+use crate::danmaku::DanmakuEvent;
 use crate::utils::{brotli_decode, zlib_decode};
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -25,6 +27,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_WEBSOCKET_MESSAGE_BYTES: usize = 12 * 1024 * 1024;
 const MAX_FRAME_BYTES: u32 = 10_000_000;
 const MAX_SUB_PACKETS_PER_FRAME: usize = 4096;
+// Batch normalized messages to keep IPC traffic bounded in busy rooms.
+const DANMAKU_BATCH_INTERVAL: Duration = Duration::from_millis(32);
 
 #[derive(Debug, Clone)]
 struct ProtocolHeader {
@@ -226,6 +230,36 @@ fn split_sub_packets(buffer: &[u8]) -> Result<Vec<&[u8]>, &'static str> {
     Ok(packets)
 }
 
+fn spawn_event_batcher(app: AppHandle, mut receiver: mpsc::UnboundedReceiver<DanmakuEvent>) {
+    tauri::async_runtime::spawn(async move {
+        let mut buffer = Vec::new();
+        let mut ticker = interval(DANMAKU_BATCH_INTERVAL);
+        ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
+        loop {
+            tokio::select! {
+                event = receiver.recv() => {
+                    match event {
+                        Some(event) => buffer.push(event),
+                        None => {
+                            if !buffer.is_empty() {
+                                let _ = app.emit("danmaku-events", &buffer);
+                            }
+                            break;
+                        }
+                    }
+                }
+                _ = ticker.tick() => {
+                    if !buffer.is_empty() {
+                        let _ = app.emit("danmaku-events", &buffer);
+                        buffer.clear();
+                    }
+                }
+            }
+        }
+    });
+}
+
 fn encode_message(message: Message) -> Result<Vec<u8>, std::io::Error> {
     let mut codec = ProtocolCodec;
     let mut buffer = BytesMut::new();
@@ -235,11 +269,18 @@ fn encode_message(message: Message) -> Result<Vec<u8>, std::io::Error> {
 
 pub struct SocketClient {
     app_handle: AppHandle,
+    event_sender: mpsc::UnboundedSender<DanmakuEvent>,
 }
 
 impl SocketClient {
     pub fn new(value: AppHandle) -> SocketClient {
-        SocketClient { app_handle: value }
+        let (event_sender, event_receiver) = mpsc::unbounded_channel();
+        spawn_event_batcher(value.clone(), event_receiver);
+
+        SocketClient {
+            app_handle: value,
+            event_sender,
+        }
     }
 
     fn parse_message(&self, payload: &[u8]) {
@@ -249,7 +290,7 @@ impl SocketClient {
                 // receives a normalized event instead of re-implementing the
                 // protocol on the UI thread.
                 if let Some(event) = crate::danmaku::parse(text) {
-                    let _ = self.app_handle.emit("danmaku-event", event);
+                    let _ = self.event_sender.send(event);
                 }
             }
             Err(_) => eprintln!("Invalid message payload"),
