@@ -45,10 +45,7 @@ async function logout() {
 </script>
 
 <template>
-  <AppBottomSheet
-    v-model:open="open"
-    title="账号"
-    description="当前登录信息">
+  <AppBottomSheet v-model:open="open" title="账号" description="当前登录信息">
     <template #body>
       <section
         class="flex flex-col items-center gap-2 rounded-xl border border-default bg-elevated/30 px-4 py-6">

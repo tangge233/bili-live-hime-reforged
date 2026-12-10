@@ -133,10 +133,7 @@ function openExternal(url: string) {
 </script>
 
 <template>
-  <AppBottomSheet
-    v-model:open="open"
-    title="设置"
-    description="外观与关于">
+  <AppBottomSheet v-model:open="open" title="设置" description="外观与关于">
     <template #body>
       <section class="rounded-xl border border-default bg-elevated/30 p-3">
         <div class="flex items-center justify-between gap-3">

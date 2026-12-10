@@ -28,8 +28,9 @@ function showError(error: unknown) {
 async function fetchKeywords() {
   state.value = "loading";
   try {
-    const { keyword_list, max_limit } =
-      await invoke<KeywordList>("manager_blocked_words");
+    const { keyword_list, max_limit } = await invoke<KeywordList>(
+      "manager_blocked_words",
+    );
     blockedWords.value = keyword_list.map((item) => item.keyword);
     maxLimit.value = max_limit;
     state.value = blockedWords.value.length > 0 ? "success" : "empty";

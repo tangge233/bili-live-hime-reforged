@@ -34,4 +34,3 @@ export function useAsyncList<T>(
 
   return { items, status, load };
 }
-
