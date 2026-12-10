@@ -113,11 +113,9 @@ export const useLiveStore = defineStore("live", () => {
     }
   }
 
-  async function saveTitle() {
-    if (configStore.config.roomTitle.trim() === "") return;
-    const config = await invoke<AppConfig>("live_update_title", {
-      title: configStore.config.roomTitle,
-    });
+  async function saveTitle(title: string) {
+    if (title.trim() === "") return;
+    const config = await invoke<AppConfig>("live_update_title", { title });
     configStore.replace(config);
     toast.add({
       title: "标题已更新",

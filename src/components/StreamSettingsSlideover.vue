@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "@nuxt/ui/composables";
 import AppBottomSheet from "@/components/AppBottomSheet.vue";
@@ -23,6 +23,19 @@ const revealed = ref<Record<string, boolean>>({});
 
 const config = computed(() => configStore.config);
 const streams = computed(() => config.value.streams);
+const titleDraft = ref(config.value.roomTitle);
+const titleFocused = ref(false);
+
+watch(
+  () => config.value.roomTitle,
+  (value) => {
+    if (!titleFocused.value) titleDraft.value = value;
+  },
+);
+
+watch(open, (isOpen) => {
+  if (isOpen) titleDraft.value = config.value.roomTitle;
+});
 const selectedParent = computed(() =>
   config.value.areaList.find((parent) => parent.id === config.value.categoryId),
 );
@@ -66,7 +79,7 @@ const areaHistoryItems = computed<AreaHistoryItem[]>(() => {
 });
 
 function applyHistoryTitle(title: string) {
-  setTitle(title);
+  titleDraft.value = title;
   titleHistoryOpen.value = false;
 }
 
@@ -126,8 +139,15 @@ const area = computed({
   },
 });
 
-function setTitle(value: string) {
-  configStore.updateConfig({ roomTitle: value });
+function onTitleInput(value: string) {
+  titleDraft.value = value;
+}
+
+function onTitleBlur() {
+  titleFocused.value = false;
+  if (titleDraft.value !== config.value.roomTitle) {
+    configStore.updateConfig({ roomTitle: titleDraft.value });
+  }
 }
 
 function onTitleEnter(event: KeyboardEvent) {
@@ -138,11 +158,12 @@ function onTitleEnter(event: KeyboardEvent) {
 }
 
 async function saveTitle() {
-  if (config.value.roomTitle.trim() === "" || savingTitle.value) return;
+  if (titleDraft.value.trim() === "" || savingTitle.value) return;
 
   savingTitle.value = true;
   try {
-    await liveStore.saveTitle();
+    await liveStore.saveTitle(titleDraft.value);
+    titleDraft.value = config.value.roomTitle;
   } catch (error) {
     toast.add({
       title: "更新标题失败",
@@ -186,13 +207,15 @@ function toggleKey(type: string) {
         <section class="space-y-2">
           <UFormField
             label="直播间标题"
-            :description="`${config.roomTitle.length} 字`">
+            :description="`${titleDraft.length} 字`">
             <div class="flex gap-1.5">
               <UInput
-                :model-value="config.roomTitle"
+                :model-value="titleDraft"
                 placeholder="请输入直播标题…"
                 class="flex-1"
-                @update:model-value="setTitle"
+                @update:model-value="onTitleInput"
+                @focus="titleFocused = true"
+                @blur="onTitleBlur"
                 @keydown.enter="onTitleEnter" />
               <UButton
                 size="sm"
@@ -200,7 +223,7 @@ function toggleKey(type: string) {
                 icon="i-lucide-check"
                 aria-label="更新标题"
                 :loading="savingTitle"
-                :disabled="config.roomTitle.trim() === ''"
+                :disabled="titleDraft.trim() === ''"
                 @click="saveTitle" />
               <UPopover
                 v-model:open="titleHistoryOpen"
