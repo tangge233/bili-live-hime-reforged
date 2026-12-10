@@ -71,6 +71,44 @@ pub struct RoomInfoDto {
     pub area_id: Id,
     #[serde(default)]
     pub parent_area_id: Id,
+    #[serde(default)]
+    pub user_cover: String,
+    #[serde(default)]
+    pub allow_upload_cover_time: u64,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct MasterInfoDto {
+    #[serde(default)]
+    pub room_news: RoomNewsDto,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct RoomNewsDto {
+    #[serde(default)]
+    pub content: String,
+    #[serde(default)]
+    pub ctime: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct UploadImageDto {
+    #[serde(default)]
+    pub location: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct PreLiveInfoDto {
+    #[serde(default)]
+    pub audit_info: Option<AuditInfoDto>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct AuditInfoDto {
+    #[serde(default)]
+    pub audit_title_status: i64,
+    #[serde(default)]
+    pub audit_title_reason: String,
 }
 
 #[derive(Debug, Deserialize, Default)]

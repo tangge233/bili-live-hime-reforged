@@ -36,7 +36,10 @@ use crate::commands::config::{
 use crate::commands::danmaku::{
     comment_connect, comment_disconnect, comment_is_connected, danmaku_send,
 };
-use crate::commands::live::{live_start, live_stop, live_update_area, live_update_title};
+use crate::commands::live::{
+    live_announcement_get, live_announcement_update, live_cover_get, live_cover_update, live_start,
+    live_stop, live_update_area, live_update_title,
+};
 use crate::commands::manager::{
     manager_admin_add, manager_admin_remove, manager_admins_list, manager_blocked_word_add,
     manager_blocked_word_remove, manager_blocked_words, manager_contribution_rank,
@@ -278,6 +281,10 @@ pub fn run() {
             live_stop,
             live_update_title,
             live_update_area,
+            live_announcement_get,
+            live_announcement_update,
+            live_cover_get,
+            live_cover_update,
             manager_admins_list,
             manager_admin_add,
             manager_admin_remove,

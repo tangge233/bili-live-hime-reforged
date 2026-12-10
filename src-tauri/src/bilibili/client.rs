@@ -3,6 +3,7 @@ use std::fmt;
 use std::time::Duration;
 
 use reqwest::header::{HeaderMap, ACCEPT, CONTENT_TYPE, COOKIE, ORIGIN, REFERER, SET_COOKIE};
+use reqwest::multipart;
 use reqwest::{Client, Method};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -52,6 +53,7 @@ pub enum RequestBody<'a> {
     Empty,
     Form(&'a BTreeMap<String, String>),
     SignedForm(&'a BTreeMap<String, String>),
+    Multipart(multipart::Form),
 }
 
 pub struct RequestSpec<'a> {
@@ -145,6 +147,7 @@ impl BiliClient {
                     "application/x-www-form-urlencoded; charset=UTF-8",
                 )
                 .body(app_sign(params)),
+            RequestBody::Multipart(form) => request.multipart(form),
         };
 
         let response = request.send().await?;

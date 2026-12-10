@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use reqwest::multipart;
 use reqwest::Method;
 use serde_json::Value;
 
@@ -9,9 +10,10 @@ use crate::models::{Area, ParentArea};
 use super::client::{ApiError, ApiResponse, BiliClient, RequestBody, RequestSpec};
 use super::sign::{app_sign, enc_wbi};
 use super::types::{
-    LiveVersionDto, ParentAreaDto, RoomIdDto, RoomInfoDto, RoomTokenDto, StartLiveResponse,
+    LiveVersionDto, MasterInfoDto, ParentAreaDto, PreLiveInfoDto, RoomIdDto, RoomInfoDto,
+    RoomTokenDto, StartLiveResponse, UploadImageDto,
 };
-use super::{Credentials, LIVE_BASE, LIVE_ORIGIN};
+use super::{Credentials, API_BASE, LIVE_BASE, LIVE_ORIGIN};
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -195,6 +197,131 @@ pub async fn update_area(
         .await
 }
 
+pub async fn master_info(
+    client: &BiliClient,
+    credentials: &Credentials,
+    uid: u64,
+) -> Result<ApiResponse<MasterInfoDto>, ApiError> {
+    client
+        .send(RequestSpec {
+            method: Method::GET,
+            url: format!("{LIVE_BASE}/live_user/v1/Master/info?uid={uid}"),
+            cookie: &credentials.cookie,
+            origin: LIVE_ORIGIN,
+            referer: Some(LIVE_ORIGIN),
+            body: RequestBody::Empty,
+        })
+        .await
+}
+
+pub async fn update_room_news(
+    client: &BiliClient,
+    credentials: &Credentials,
+    content: &str,
+) -> Result<ApiResponse<Value>, ApiError> {
+    let room_id = credentials.room_id.to_string();
+    let uid = credentials.uid.to_string();
+    let body = form(&[
+        ("room_id", &room_id),
+        ("uid", &uid),
+        ("content", content),
+        ("csrf", &credentials.csrf),
+        ("csrf_token", &credentials.csrf),
+    ]);
+
+    client
+        .send(RequestSpec {
+            method: Method::POST,
+            url: format!("{LIVE_BASE}/xlive/app-blink/v1/index/updateRoomNews"),
+            cookie: &credentials.cookie,
+            origin: LIVE_BASE,
+            referer: None,
+            body: RequestBody::Form(&body),
+        })
+        .await
+}
+
+pub async fn upload_cover(
+    client: &BiliClient,
+    credentials: &Credentials,
+    bytes: Vec<u8>,
+    mime: &str,
+) -> Result<ApiResponse<UploadImageDto>, ApiError> {
+    let extension = match mime {
+        "image/png" => "png",
+        "image/webp" => "webp",
+        _ => "jpg",
+    };
+    let part = multipart::Part::bytes(bytes)
+        .file_name(format!("cover.{extension}"))
+        .mime_str(mime)
+        .map_err(ApiError::from)?;
+    let form = multipart::Form::new()
+        .text("bucket", "live")
+        .text("dir", "new_room_cover")
+        .text("csrf", credentials.csrf.clone())
+        .part("file", part);
+
+    client
+        .send(RequestSpec {
+            method: Method::POST,
+            url: format!("{API_BASE}/x/upload/web/image?csrf={}", credentials.csrf),
+            cookie: &credentials.cookie,
+            origin: API_BASE,
+            referer: None,
+            body: RequestBody::Multipart(form),
+        })
+        .await
+}
+
+pub async fn update_pre_live_info(
+    client: &BiliClient,
+    credentials: &Credentials,
+    cover: &str,
+) -> Result<ApiResponse<PreLiveInfoDto>, ApiError> {
+    let body = form(&[
+        ("platform", "pc_link"),
+        ("mobi_app", "pc_link"),
+        ("build", "1"),
+        ("cover", cover),
+        ("coverVertical", ""),
+        ("liveDirectionType", "1"),
+        ("visit_id", ""),
+        ("csrf", &credentials.csrf),
+        ("csrf_token", &credentials.csrf),
+    ]);
+
+    client
+        .send(RequestSpec {
+            method: Method::POST,
+            url: format!("{LIVE_BASE}/xlive/app-blink/v1/preLive/UpdatePreLiveInfo"),
+            cookie: &credentials.cookie,
+            origin: LIVE_BASE,
+            referer: None,
+            body: RequestBody::Form(&body),
+        })
+        .await
+}
+
+/// Turns the storage key returned by the image upload endpoint into a URL.
+pub fn cover_url(location: &str) -> String {
+    let location = location.trim();
+    if location.starts_with("http://") || location.starts_with("https://") {
+        return location.to_owned();
+    }
+
+    let path = location.trim_start_matches('/');
+    if path.starts_with("bfs/") {
+        format!("https://i0.hdslb.com/{path}")
+    } else if path.starts_with("live/") {
+        format!("https://i0.hdslb.com/bfs/{path}")
+    } else if path.starts_with("new_room_cover/") {
+        format!("https://i0.hdslb.com/bfs/live/{path}")
+    } else {
+        format!("https://i0.hdslb.com/{path}")
+    }
+}
+
 pub async fn start_live(
     client: &BiliClient,
     credentials: &Credentials,
@@ -292,6 +419,30 @@ mod tests {
         let values = form(&[("a", "1"), ("b", "2")]);
         assert_eq!(values.get("a").map(String::as_str), Some("1"));
         assert_eq!(values.get("b").map(String::as_str), Some("2"));
+    }
+
+    #[test]
+    fn builds_cover_url_from_storage_location() {
+        assert_eq!(
+            cover_url("bfs/live/new_room_cover/a.jpg"),
+            "https://i0.hdslb.com/bfs/live/new_room_cover/a.jpg"
+        );
+        assert_eq!(
+            cover_url("/bfs/live/new_room_cover/a.jpg"),
+            "https://i0.hdslb.com/bfs/live/new_room_cover/a.jpg"
+        );
+        assert_eq!(
+            cover_url("new_room_cover/a.jpg"),
+            "https://i0.hdslb.com/bfs/live/new_room_cover/a.jpg"
+        );
+        assert_eq!(
+            cover_url("live/new_room_cover/a.jpg"),
+            "https://i0.hdslb.com/bfs/live/new_room_cover/a.jpg"
+        );
+        assert_eq!(
+            cover_url("https://i1.hdslb.com/bfs/live/a.png"),
+            "https://i1.hdslb.com/bfs/live/a.png"
+        );
     }
 
     #[test]
