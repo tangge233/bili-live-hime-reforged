@@ -295,7 +295,10 @@ pub async fn live_update_title(
     state.apply_session_cookies(&updated.session_cookies).await;
 
     Ok(state
-        .set_config(move |config| config.room_title = title)
+        .set_config(move |config| {
+            config.room_title.clone_from(&title);
+            config.remember_title(&title);
+        })
         .await)
 }
 
@@ -324,7 +327,8 @@ pub async fn live_update_area(
 
     Ok(state
         .set_config(move |config| {
-            config.area_id = area_id;
+            config.area_id.clone_from(&area_id);
+            config.remember_area(&area_id);
             if let Some(parent_id) = parent_id {
                 config.category_id = parent_id;
             }

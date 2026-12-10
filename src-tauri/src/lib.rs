@@ -26,7 +26,9 @@ use tokio::sync::Mutex;
 use crate::commands::auth::{
     auth_login_cookie, auth_logout, auth_qr_cancel, auth_qr_start, bootstrap,
 };
-use crate::commands::config::{config_get, config_update};
+use crate::commands::config::{
+    config_get, config_update, history_area_remove, history_title_remove,
+};
 use crate::commands::danmaku::{
     comment_connect, comment_disconnect, comment_is_connected, danmaku_send,
 };
@@ -266,6 +268,8 @@ pub fn run() {
             auth_logout,
             config_get,
             config_update,
+            history_title_remove,
+            history_area_remove,
             live_start,
             live_stop,
             live_update_title,

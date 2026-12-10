@@ -135,6 +135,31 @@ pub fn sanitize_cookies(value: Option<&Value>) -> Vec<CookiePair> {
     cookies
 }
 
+fn sanitize_history(value: Option<&Value>, max_length: usize) -> Vec<String> {
+    let Some(items) = value.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+
+    let mut history = Vec::new();
+    for item in items {
+        let text = match item {
+            Value::String(text) => text.trim().chars().take(max_length).collect::<String>(),
+            Value::Number(number) => number.to_string(),
+            _ => continue,
+        };
+        if text.is_empty() || history.contains(&text) {
+            continue;
+        }
+
+        history.push(text);
+        if history.len() >= AppConfig::MAX_HISTORY_ITEMS {
+            break;
+        }
+    }
+
+    history
+}
+
 fn sanitize_streams(value: Option<&Value>) -> Vec<Stream> {
     let Some(items) = value.and_then(Value::as_array) else {
         return Vec::new();
@@ -240,6 +265,15 @@ pub fn sanitize_public(value: Option<&Value>) -> AppConfig {
         }
     }
 
+    let mut area_history = sanitize_history(get("areaHistory"), 64);
+    if !area_list.is_empty() {
+        area_history.retain(|id| {
+            area_list
+                .iter()
+                .any(|parent| parent.list.iter().any(|area| &area.id == id))
+        });
+    }
+
     AppConfig {
         cookies: Vec::new(),
         area_list,
@@ -253,8 +287,10 @@ pub fn sanitize_public(value: Option<&Value>) -> AppConfig {
         username: read_nullable_string(get("username"), MAX_STRING_LENGTH),
         room_id: read_u64(get("roomId"), 0, 0, MAX_SAFE_INTEGER),
         room_title: read_string(get("roomTitle"), "", MAX_STRING_LENGTH),
+        title_history: sanitize_history(get("titleHistory"), 100),
         category_id,
         area_id,
+        area_history,
         img_url: read_string(get("img_url"), "", 512),
         sub_url: read_string(get("sub_url"), "", 512),
         room_token: String::new(),
@@ -393,6 +429,20 @@ mod tests {
 
         assert_eq!(config.category_id, "1");
         assert_eq!(config.area_id, "11");
+    }
+
+    #[test]
+    fn sanitizes_history_lists() {
+        let config = sanitize_public(Some(&json!({
+            "areaList": [
+                {"id": 1, "name": "娱乐", "list": [{"id": "11", "name": "唱见"}]}
+            ],
+            "titleHistory": ["标题A", "标题A", "", "标题B"],
+            "areaHistory": ["11", "999", 11]
+        })));
+
+        assert_eq!(config.title_history, vec!["标题A", "标题B"]);
+        assert_eq!(config.area_history, vec!["11"]);
     }
 
     #[test]

@@ -29,8 +29,10 @@ export interface AppConfig {
   username: string | null;
   roomId: number;
   roomTitle: string;
+  titleHistory: string[];
   categoryId: string;
   areaId: string;
+  areaHistory: string[];
   img_url: string;
   sub_url: string;
   roomToken: string;
@@ -55,8 +57,10 @@ export const DEFAULT_CONFIG: AppConfig = {
   username: null,
   roomId: 0,
   roomTitle: "",
+  titleHistory: [],
   categoryId: "",
   areaId: "",
+  areaHistory: [],
   img_url: "",
   sub_url: "",
   roomToken: "",

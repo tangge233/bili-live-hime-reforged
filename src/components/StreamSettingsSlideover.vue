@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "@nuxt/ui/composables";
 import AppBottomSheet from "@/components/AppBottomSheet.vue";
 import { useConfigStore } from "@/stores/config";
 import { useLiveStore } from "@/stores/live";
 import { fullStreamUrl, streamSecurityLabel } from "@/lib/stream";
+import type { AppConfig } from "@/types/config";
 
 const open = defineModel<boolean>("open", { default: false });
 
@@ -14,6 +16,7 @@ const toast = useToast();
 
 const savingTitle = ref(false);
 const savingArea = ref(false);
+const titleHistoryOpen = ref(false);
 const revealed = ref<Record<string, boolean>>({});
 
 const config = computed(() => configStore.config);
@@ -35,6 +38,77 @@ const areaItems = computed(() =>
     value: area.id,
   })),
 );
+
+interface AreaHistoryItem {
+  id: string;
+  label: string;
+  parent: string;
+}
+
+const titleHistory = computed(() => config.value.titleHistory);
+
+const areaHistoryItems = computed<AreaHistoryItem[]>(() => {
+  const items: AreaHistoryItem[] = [];
+
+  for (const id of config.value.areaHistory) {
+    const parent = config.value.areaList.find((entry) =>
+      entry.list.some((area) => area.id === id),
+    );
+    const area = parent?.list.find((entry) => entry.id === id);
+    if (parent && area) {
+      items.push({ id, label: area.name, parent: parent.name });
+    }
+  }
+
+  return items;
+});
+
+function applyHistoryTitle(title: string) {
+  setTitle(title);
+  titleHistoryOpen.value = false;
+}
+
+async function removeHistoryTitle(title: string) {
+  try {
+    configStore.replace(
+      await invoke<AppConfig>("history_title_remove", { title }),
+    );
+  } catch (error) {
+    toast.add({
+      title: "删除历史标题失败",
+      description: error instanceof Error ? error.message : String(error),
+      color: "error",
+      icon: "i-lucide-circle-alert",
+    });
+  }
+}
+
+async function applyHistoryArea(id: string) {
+  if (savingArea.value) return;
+
+  const parent = config.value.areaList.find((entry) =>
+    entry.list.some((area) => area.id === id),
+  );
+  if (!parent) return;
+
+  configStore.updateConfig({ categoryId: parent.id, areaId: id });
+  await saveArea();
+}
+
+async function removeHistoryArea(id: string) {
+  try {
+    configStore.replace(
+      await invoke<AppConfig>("history_area_remove", { areaId: id }),
+    );
+  } catch (error) {
+    toast.add({
+      title: "删除历史分区失败",
+      description: error instanceof Error ? error.message : String(error),
+      color: "error",
+      icon: "i-lucide-circle-alert",
+    });
+  }
+}
 
 const category = computed({
   get: () => config.value.categoryId,
@@ -126,6 +200,46 @@ function toggleKey(type: string) {
                 :loading="savingTitle"
                 :disabled="config.roomTitle.trim() === ''"
                 @click="saveTitle" />
+              <UPopover v-model:open="titleHistoryOpen" :content="{ align: 'end' }">
+                <UButton
+                  size="sm"
+                  square
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-history"
+                  aria-label="历史标题" />
+                <template #content>
+                  <div class="w-64 p-1">
+                    <p class="px-2 py-1 text-[10px] text-muted">历史标题</p>
+                    <div
+                      v-if="titleHistory.length"
+                      class="max-h-56 overflow-y-auto">
+                      <div
+                        v-for="title in titleHistory"
+                        :key="title"
+                        class="flex items-center gap-1 rounded-md px-1 hover:bg-elevated">
+                        <button
+                          type="button"
+                          class="min-w-0 flex-1 truncate px-1 py-1.5 text-left text-xs text-default"
+                          @click="applyHistoryTitle(title)">
+                          {{ title }}
+                        </button>
+                        <UButton
+                          size="xs"
+                          square
+                          variant="ghost"
+                          color="neutral"
+                          icon="i-lucide-x"
+                          :aria-label="`删除历史标题：${title}`"
+                          @click="removeHistoryTitle(title)" />
+                      </div>
+                    </div>
+                    <p v-else class="px-2 py-3 text-center text-[10px] text-dimmed">
+                      暂无历史标题
+                    </p>
+                  </div>
+                </template>
+              </UPopover>
             </div>
           </UFormField>
         </section>
@@ -161,6 +275,41 @@ function toggleKey(type: string) {
               :disabled="!config.categoryId"
               class="w-full" />
           </UFormField>
+
+          <div v-if="areaHistoryItems.length" class="space-y-1.5">
+            <p class="text-[10px] text-muted">历史分区</p>
+            <div class="flex flex-wrap gap-1">
+              <div
+                v-for="item in areaHistoryItems"
+                :key="item.id"
+                class="inline-flex items-center gap-0.5 rounded-full border py-0.5 pl-2 pr-0.5 transition-colors"
+                :class="
+                  config.areaId === item.id
+                    ? 'border-primary/40 bg-primary/10'
+                    : 'border-default bg-elevated/40'
+                ">
+                <button
+                  type="button"
+                  class="text-[10px] disabled:cursor-not-allowed disabled:opacity-50"
+                  :class="
+                    config.areaId === item.id
+                      ? 'text-primary'
+                      : 'text-toned hover:text-highlighted'
+                  "
+                  :disabled="savingArea"
+                  @click="applyHistoryArea(item.id)">
+                  {{ item.parent }} · {{ item.label }}
+                </button>
+                <button
+                  type="button"
+                  class="grid size-4 shrink-0 place-items-center rounded-full text-dimmed hover:text-error"
+                  :aria-label="`删除历史分区：${item.parent} · ${item.label}`"
+                  @click="removeHistoryArea(item.id)">
+                  <UIcon name="i-lucide-x" class="size-3" />
+                </button>
+              </div>
+            </div>
+          </div>
         </section>
 
         <div class="flex gap-1.5">

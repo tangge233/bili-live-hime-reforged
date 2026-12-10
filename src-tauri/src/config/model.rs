@@ -13,8 +13,10 @@ pub struct AppConfig {
     pub username: Option<String>,
     pub room_id: u64,
     pub room_title: String,
+    pub title_history: Vec<String>,
     pub category_id: String,
     pub area_id: String,
+    pub area_history: Vec<String>,
     #[serde(rename = "img_url")]
     pub img_url: String,
     #[serde(rename = "sub_url")]
@@ -43,8 +45,10 @@ impl Default for AppConfig {
             username: None,
             room_id: 0,
             room_title: String::new(),
+            title_history: Vec::new(),
             category_id: String::new(),
             area_id: String::new(),
+            area_history: Vec::new(),
             img_url: String::new(),
             sub_url: String::new(),
             room_token: String::new(),
@@ -63,6 +67,9 @@ impl Default for AppConfig {
 }
 
 impl AppConfig {
+    /// Upper bound for both title and area history lists.
+    pub const MAX_HISTORY_ITEMS: usize = 12;
+
     pub fn is_authenticated(&self) -> bool {
         self.cookie("SESSDATA").is_some() && self.cookie("bili_jct").is_some()
     }
@@ -80,6 +87,22 @@ impl AppConfig {
             .map(|cookie| format!("{}={}", cookie.name, cookie.value))
             .collect::<Vec<_>>()
             .join("; ")
+    }
+
+    pub fn remember_title(&mut self, title: &str) {
+        push_recent(&mut self.title_history, title);
+    }
+
+    pub fn remember_area(&mut self, area_id: &str) {
+        push_recent(&mut self.area_history, area_id);
+    }
+
+    pub fn forget_title(&mut self, title: &str) {
+        self.title_history.retain(|item| item != title);
+    }
+
+    pub fn forget_area(&mut self, area_id: &str) {
+        self.area_history.retain(|item| item != area_id);
     }
 
     pub fn merge_cookies(&mut self, cookies: &[CookiePair]) {
@@ -109,11 +132,25 @@ impl AppConfig {
             relay_stream_key: std::mem::take(&mut self.relay_stream_key),
             relay_auto_start_live: self.relay_auto_start_live,
             relay_auto_stop_live: self.relay_auto_stop_live,
+            title_history: std::mem::take(&mut self.title_history),
+            area_history: std::mem::take(&mut self.area_history),
             ..Self::default()
         };
 
         *self = preserved;
     }
+}
+
+/// Moves a value to the front, drops duplicates and caps the list length.
+fn push_recent(list: &mut Vec<String>, value: &str) {
+    let value = value.trim();
+    if value.is_empty() {
+        return;
+    }
+
+    list.retain(|item| item != value);
+    list.insert(0, value.to_owned());
+    list.truncate(AppConfig::MAX_HISTORY_ITEMS);
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -264,6 +301,38 @@ mod tests {
         assert_eq!(config.relay_port, 2000);
         assert!(config.cookies.is_empty());
         assert_eq!(config.room_title, "");
+    }
+
+    #[test]
+    fn remembers_history_most_recent_first() {
+        let mut config = AppConfig::default();
+        config.remember_title("标题一");
+        config.remember_title("标题二");
+        config.remember_title("标题一");
+        config.remember_area("11");
+        config.remember_area("11");
+
+        assert_eq!(config.title_history, vec!["标题一", "标题二"]);
+        assert_eq!(config.area_history, vec!["11"]);
+
+        config.forget_title("标题一");
+        config.forget_area("11");
+        assert_eq!(config.title_history, vec!["标题二"]);
+        assert!(config.area_history.is_empty());
+    }
+
+    #[test]
+    fn caps_history_length() {
+        let mut config = AppConfig::default();
+        for index in 0..(AppConfig::MAX_HISTORY_ITEMS + 3) {
+            config.remember_area(&index.to_string());
+        }
+
+        assert_eq!(config.area_history.len(), AppConfig::MAX_HISTORY_ITEMS);
+        assert_eq!(
+            config.area_history[0],
+            (AppConfig::MAX_HISTORY_ITEMS + 2).to_string()
+        );
     }
 
     #[test]
