@@ -45,10 +45,13 @@ cookie = "0.18.3"
 percent-encoding = "2.3.2"
 url = "2.5.9"
 
-# jemalloc is available on every platform we ship except MSVC, where the
-# system allocator is used instead.
+# jemalloc is available on every platform we ship except MSVC, where it does
+# not build; mimalloc is used there instead.
 [target.'cfg(not(target_env = "msvc"))'.dependencies]
 tikv-jemallocator = "0.6"
+
+[target.'cfg(target_env = "msvc")'.dependencies]
+mimalloc = { version = "0.1", default-features = false }
 
 # Used to probe for the AppIndicator runtime before creating a tray icon.
 # Without the shared library libappindicator panics, which would abort the
