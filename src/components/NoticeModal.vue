@@ -15,7 +15,9 @@ const OPEN_PLATFORM_URL =
   "https://open.bilibili.com/doc/4/2e018d85-a96e-9deb-dcd6-478fb06cb5b2";
 
 function openExternal(url: string) {
-  void openUrl(url);
+  void openUrl(url).catch((error) => {
+    console.error("Failed to open link:", error);
+  });
 }
 </script>
 
@@ -23,10 +25,14 @@ function openExternal(url: string) {
   <UModal
     :open="open"
     :close="false"
-    :dismissible="false"
+    :modal="false"
     title="使用须知"
     description="首次使用前请阅读以下内容"
-    :ui="{ content: 'max-w-md' }">
+    :ui="{
+      overlay:
+        'fixed inset-x-0 bottom-0 top-10! bg-black/40 backdrop-blur-[2px] dark:bg-black/60',
+      content: 'max-w-md',
+    }">
     <template #body>
       <div class="space-y-3 text-xs leading-relaxed text-muted">
         <p>
