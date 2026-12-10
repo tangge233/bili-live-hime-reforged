@@ -27,6 +27,7 @@ pub struct AppConfig {
     pub danmaku_sync_with_live: bool,
     pub danmaku_auto_connect_on_start: bool,
     pub close_to_tray: bool,
+    pub notice_accepted: bool,
     pub relay_enabled: bool,
     pub relay_port: u16,
     pub relay_stream_key: String,
@@ -57,6 +58,7 @@ impl Default for AppConfig {
             danmaku_sync_with_live: true,
             danmaku_auto_connect_on_start: true,
             close_to_tray: true,
+            notice_accepted: false,
             relay_enabled: false,
             relay_port: 1935,
             relay_stream_key: "hime".to_owned(),
@@ -127,6 +129,7 @@ impl AppConfig {
             danmaku_sync_with_live: self.danmaku_sync_with_live,
             danmaku_auto_connect_on_start: self.danmaku_auto_connect_on_start,
             close_to_tray: self.close_to_tray,
+            notice_accepted: self.notice_accepted,
             relay_enabled: self.relay_enabled,
             relay_port: self.relay_port,
             relay_stream_key: std::mem::take(&mut self.relay_stream_key),
@@ -176,6 +179,7 @@ pub struct ConfigPatch {
     pub danmaku_sync_with_live: Option<bool>,
     pub danmaku_auto_connect_on_start: Option<bool>,
     pub close_to_tray: Option<bool>,
+    pub notice_accepted: Option<bool>,
     pub relay_enabled: Option<bool>,
     pub relay_port: Option<u16>,
     pub relay_stream_key: Option<String>,
@@ -239,6 +243,9 @@ impl ConfigPatch {
         if let Some(value) = self.close_to_tray {
             config.close_to_tray = value;
         }
+        if let Some(value) = self.notice_accepted {
+            config.notice_accepted = value;
+        }
         if let Some(value) = self.relay_enabled {
             config.relay_enabled = value;
         }
@@ -286,6 +293,7 @@ mod tests {
             theme: "dark".to_owned(),
             room_title: "title".to_owned(),
             relay_port: 2000,
+            notice_accepted: true,
             cookies: vec![CookiePair {
                 name: "SESSDATA".to_owned(),
                 value: "secret".to_owned(),
@@ -299,6 +307,7 @@ mod tests {
         assert_eq!(config.username, None);
         assert_eq!(config.theme, "dark");
         assert_eq!(config.relay_port, 2000);
+        assert!(config.notice_accepted);
         assert!(config.cookies.is_empty());
         assert_eq!(config.room_title, "");
     }

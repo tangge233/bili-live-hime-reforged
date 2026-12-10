@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watchEffect } from "vue";
+import { computed, onMounted, onUnmounted, ref, watchEffect } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useToast } from "@nuxt/ui/composables";
 import { useConfigStore } from "@/stores/config";
 import { useWsStore } from "@/stores/ws";
 import AppTitlebar from "@/components/AppTitlebar.vue";
+import NoticeModal from "@/components/NoticeModal.vue";
 import LoadingScreen from "@/screens/LoadingScreen.vue";
 import LoginScreen from "@/screens/LoginScreen.vue";
 import LiveDock from "@/views/LiveDock.vue";
@@ -26,6 +27,9 @@ const toast = useToast();
 
 const authState = ref<AuthState>("loading");
 const logoutConfirmOpen = ref(false);
+const noticeOpen = computed(
+  () => configStore.isInitialized && !configStore.config.noticeAccepted,
+);
 const loggingOut = ref(false);
 let disposeListeners: (() => void) | undefined;
 let disposed = false;
@@ -62,6 +66,10 @@ function handleValidationComplete(isValid: boolean) {
 
 function handleLoginSuccess() {
   authState.value = "loading";
+}
+
+function acceptNotice() {
+  configStore.updateConfig({ noticeAccepted: true });
 }
 
 function requestLogout() {
@@ -131,6 +139,8 @@ async function performLogout() {
       @login-success="handleLoginSuccess" />
 
     <LiveDock v-else @logout="requestLogout" />
+
+    <NoticeModal :open="noticeOpen" @accept="acceptNotice" />
 
     <UModal
       v-model:open="logoutConfirmOpen"
