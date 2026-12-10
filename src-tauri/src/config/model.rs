@@ -105,18 +105,27 @@ impl AppConfig {
         self.area_history.retain(|item| item != area_id);
     }
 
-    pub fn merge_cookies(&mut self, cookies: &[CookiePair]) {
+    /// Returns whether any stored value actually changed.
+    pub fn merge_cookies(&mut self, cookies: &[CookiePair]) -> bool {
+        let mut changed = false;
+
         for cookie in cookies {
             if let Some(existing) = self
                 .cookies
                 .iter_mut()
                 .find(|existing| existing.name == cookie.name)
             {
-                existing.value.clone_from(&cookie.value);
+                if existing.value != cookie.value {
+                    existing.value.clone_from(&cookie.value);
+                    changed = true;
+                }
             } else {
                 self.cookies.push(cookie.clone());
+                changed = true;
             }
         }
+
+        changed
     }
 
     /// Clears account-bound fields while keeping local preferences.
@@ -264,14 +273,18 @@ mod tests {
     #[test]
     fn merges_cookies_by_name() {
         let mut config = AppConfig::default();
-        config.merge_cookies(&[CookiePair {
+        assert!(config.merge_cookies(&[CookiePair {
             name: "SESSDATA".to_owned(),
             value: "one".to_owned(),
-        }]);
-        config.merge_cookies(&[CookiePair {
+        }]));
+        assert!(config.merge_cookies(&[CookiePair {
             name: "SESSDATA".to_owned(),
             value: "two".to_owned(),
-        }]);
+        }]));
+        assert!(!config.merge_cookies(&[CookiePair {
+            name: "SESSDATA".to_owned(),
+            value: "two".to_owned(),
+        }]));
 
         assert_eq!(config.cookies.len(), 1);
         assert_eq!(config.cookie("SESSDATA"), Some("two"));

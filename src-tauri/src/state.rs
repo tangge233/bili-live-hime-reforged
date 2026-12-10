@@ -124,11 +124,31 @@ impl AppState {
         config
     }
 
+    /// Applies a mutation only when it reports a change, avoiding a full
+    /// config clone and broadcast for no-op updates such as repeated cookies.
+    pub async fn set_config_if(
+        &self,
+        mutate: impl FnOnce(&mut AppConfig) -> bool,
+    ) -> Option<AppConfig> {
+        let config = {
+            let mut guard = self.config.lock().await;
+            if !mutate(&mut guard) {
+                return None;
+            }
+            guard.clone()
+        };
+
+        self.writer.schedule();
+        self.config_event_seq.fetch_add(1, Ordering::Relaxed);
+        let _ = self.app.emit("config-changed", &config);
+        Some(config)
+    }
+
     pub async fn apply_session_cookies(&self, cookies: &[CookiePair]) {
         if cookies.is_empty() {
             return;
         }
-        self.set_config(|config| config.merge_cookies(cookies))
+        self.set_config_if(|config| config.merge_cookies(cookies))
             .await;
     }
 }
