@@ -2,6 +2,7 @@
 name = "bili-live-hime"
 version = "0.7.2"
 description = "A Tauri App"
+license = "GPL-3.0-or-later"
 authors = ["Rsplwe <rsplwe@anon.tokyo>"]
 edition = "2021"
 
