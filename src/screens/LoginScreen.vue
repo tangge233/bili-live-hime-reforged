@@ -6,7 +6,7 @@ import CookieLogin from "@/components/auth/CookieLogin.vue";
 type LoginMethod = "qr" | "cookie";
 
 const emit = defineEmits<{
-  success: [];
+  "login-success": [];
 }>();
 
 const method = ref<LoginMethod>("qr");
@@ -38,8 +38,8 @@ const items = [
           size="sm"
           class="mb-3 w-full" />
 
-        <QrLogin v-if="method === 'qr'" @success="emit('success')" />
-        <CookieLogin v-else @success="emit('success')" />
+        <QrLogin v-if="method === 'qr'" @success="emit('login-success')" />
+        <CookieLogin v-else @success="emit('login-success')" />
       </div>
 
       <p class="text-center text-[10px] text-dimmed">
