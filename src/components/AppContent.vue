@@ -27,8 +27,9 @@ const toast = useToast();
 
 const authState = ref<AuthState>("loading");
 const logoutConfirmOpen = ref(false);
+const noticeAcknowledged = ref(false);
 const noticeOpen = computed(
-  () => configStore.isInitialized && !configStore.config.noticeAccepted,
+  () => configStore.isInitialized && !noticeAcknowledged.value,
 );
 const loggingOut = ref(false);
 let disposeListeners: (() => void) | undefined;
@@ -69,7 +70,7 @@ function handleLoginSuccess() {
 }
 
 function acceptNotice() {
-  configStore.updateConfig({ noticeAccepted: true });
+  noticeAcknowledged.value = true;
 }
 
 function requestLogout() {

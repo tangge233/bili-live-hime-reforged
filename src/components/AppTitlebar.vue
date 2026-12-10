@@ -18,7 +18,7 @@ function close() {
 <template>
   <header
     data-tauri-drag-region
-    class="flex h-10 shrink-0 items-center gap-2 border-b border-default bg-elevated/60 px-2.5"
+    class="pointer-events-auto relative z-50 flex h-10 shrink-0 items-center gap-2 border-b border-default bg-elevated/60 px-2.5"
     @pointerdown.stop>
     <div
       class="grid size-6 place-items-center rounded-md bg-primary text-inverted shadow-sm">

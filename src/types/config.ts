@@ -41,7 +41,6 @@ export interface AppConfig {
   danmakuSyncWithLive: boolean;
   danmakuAutoConnectOnStart: boolean;
   closeToTray: boolean;
-  noticeAccepted: boolean;
   relayEnabled: boolean;
   relayPort: number;
   relayStreamKey: string;
@@ -70,7 +69,6 @@ export const DEFAULT_CONFIG: AppConfig = {
   danmakuSyncWithLive: true,
   danmakuAutoConnectOnStart: true,
   closeToTray: true,
-  noticeAccepted: false,
   relayEnabled: false,
   relayPort: 1935,
   relayStreamKey: "hime",

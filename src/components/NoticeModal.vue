@@ -25,13 +25,12 @@ function openExternal(url: string) {
   <UModal
     :open="open"
     :close="false"
-    :modal="false"
     title="使用须知"
     description="首次使用前请阅读以下内容"
     :ui="{
       overlay:
-        'fixed inset-x-0 bottom-0 top-10! bg-black/40 backdrop-blur-[2px] dark:bg-black/60',
-      content: 'max-w-md',
+        'fixed inset-x-0 bottom-0 top-10! z-40 bg-black/40 backdrop-blur-[2px] dark:bg-black/60',
+      content: 'z-50 max-w-md',
     }">
     <template #body>
       <div class="space-y-3 text-xs leading-relaxed text-muted">

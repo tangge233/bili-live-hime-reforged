@@ -305,7 +305,6 @@ pub fn sanitize_public(value: Option<&Value>) -> AppConfig {
             defaults.danmaku_auto_connect_on_start,
         ),
         close_to_tray: read_bool(get("closeToTray"), defaults.close_to_tray),
-        notice_accepted: read_bool(get("noticeAccepted"), defaults.notice_accepted),
         relay_enabled: read_bool(get("relayEnabled"), defaults.relay_enabled),
         relay_port: read_u64(get("relayPort"), defaults.relay_port as u64, 1024, 65535) as u16,
         relay_stream_key: sanitize_relay_key(get("relayStreamKey")),
