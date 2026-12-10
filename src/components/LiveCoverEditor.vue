@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import { useToast } from "@nuxt/ui/composables";
 
 interface CoverInfo {
@@ -11,14 +12,10 @@ interface CoverUpdateResult {
   cover: string;
 }
 
-const MAX_BYTES = 8 * 1024 * 1024;
-const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
-
 const toast = useToast();
 const cover = ref("");
 const loading = ref(false);
 const uploading = ref(false);
-const fileInput = ref<HTMLInputElement | null>(null);
 
 function showError(title: string, error: unknown) {
   toast.add({
@@ -41,55 +38,37 @@ async function load() {
   }
 }
 
-function pickFile() {
-  fileInput.value?.click();
-}
+async function pickFile() {
+  if (uploading.value) return;
 
-function readBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result ?? "");
-      resolve(result.slice(result.indexOf(",") + 1));
-    };
-    reader.onerror = () => reject(reader.error ?? new Error("读取图片失败"));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function onFileChange(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  // Reset so selecting the same file again still fires a change event.
-  input.value = "";
-  if (!file || uploading.value) return;
-
-  if (file.size > MAX_BYTES) {
-    showError("封面图片过大", "图片不能超过 8 MB");
-    return;
-  }
-  if (file.type && !ACCEPTED_TYPES.includes(file.type)) {
-    showError("封面格式不支持", "仅支持 JPG、PNG、WebP 格式");
-    return;
-  }
-
-  uploading.value = true;
   try {
-    const data = await readBase64(file);
-    const result = await invoke<CoverUpdateResult>("live_cover_update", {
-      data,
+    const selection = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: "图片", extensions: ["jpg", "jpeg", "png", "webp"] }],
     });
-    cover.value = result.cover;
-    toast.add({
-      title: "封面已提交审核",
-      description: "审核通过后会在直播间展示",
-      color: "success",
-      icon: "i-lucide-image-up",
-    });
+    const path = Array.isArray(selection) ? selection[0] : selection;
+    if (!path) return;
+
+    uploading.value = true;
+    try {
+      const result = await invoke<CoverUpdateResult>("live_cover_update", {
+        path,
+      });
+      cover.value = result.cover;
+      toast.add({
+        title: "封面已提交审核",
+        description: "审核通过后会在直播间展示",
+        color: "success",
+        icon: "i-lucide-image-up",
+      });
+    } catch (error) {
+      showError("更新直播封面失败", error);
+    } finally {
+      uploading.value = false;
+    }
   } catch (error) {
-    showError("更新直播封面失败", error);
-  } finally {
-    uploading.value = false;
+    showError("选择封面失败", error);
   }
 }
 
@@ -139,12 +118,5 @@ onMounted(() => {
     <p class="text-[10px] leading-relaxed text-dimmed">
       支持 JPG / PNG / WebP，建议 16:9、宽度不超过 1024px；更换后需重新审核。
     </p>
-
-    <input
-      ref="fileInput"
-      type="file"
-      accept="image/jpeg,image/png,image/webp"
-      class="hidden"
-      @change="onFileChange" />
   </section>
 </template>

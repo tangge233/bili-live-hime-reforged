@@ -1,4 +1,3 @@
-use base64::Engine as _;
 use serde::Serialize;
 use tauri::State;
 
@@ -7,8 +6,7 @@ use crate::config::model::AppConfig;
 use crate::state::SharedState;
 
 const MAX_ANNOUNCEMENT_CHARS: usize = 60;
-const MAX_COVER_BYTES: usize = 8 * 1024 * 1024;
-const MAX_COVER_BASE64_LENGTH: usize = (MAX_COVER_BYTES / 3 + 1) * 4 + 4;
+const MAX_COVER_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,25 +33,6 @@ fn normalize_announcement(content: &str) -> Result<String, String> {
     }
 
     Ok(content.to_owned())
-}
-
-fn decode_cover(data: &str) -> Result<Vec<u8>, String> {
-    let payload = data.split_once(',').map(|(_, rest)| rest).unwrap_or(data);
-    if payload.len() > MAX_COVER_BASE64_LENGTH {
-        return Err("封面图片过大".to_owned());
-    }
-
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(payload)
-        .map_err(|_| "封面数据无效".to_owned())?;
-    if bytes.is_empty() {
-        return Err("封面图片为空".to_owned());
-    }
-    if bytes.len() > MAX_COVER_BYTES {
-        return Err("封面图片过大".to_owned());
-    }
-
-    Ok(bytes)
 }
 
 fn detect_image_mime(bytes: &[u8]) -> Option<&'static str> {
@@ -189,7 +168,7 @@ pub async fn live_cover_get(state: State<'_, SharedState>) -> Result<CoverInfo, 
 
 #[tauri::command]
 pub async fn live_cover_update(
-    data: String,
+    path: String,
     state: State<'_, SharedState>,
 ) -> Result<CoverUpdateResult, String> {
     let state = state.inner().clone();
@@ -198,7 +177,29 @@ pub async fn live_cover_update(
         return Err("请先登录".to_owned());
     }
 
-    let bytes = decode_cover(&data)?;
+    let metadata = tokio::fs::metadata(&path)
+        .await
+        .map_err(|_| "无法读取封面文件".to_owned())?;
+    if !metadata.is_file() {
+        return Err("封面路径不是文件".to_owned());
+    }
+    if metadata.len() == 0 {
+        return Err("封面图片为空".to_owned());
+    }
+    if metadata.len() > MAX_COVER_BYTES {
+        return Err("封面图片过大".to_owned());
+    }
+
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|_| "无法读取封面文件".to_owned())?;
+    if bytes.is_empty() {
+        return Err("封面图片为空".to_owned());
+    }
+    if bytes.len() as u64 > MAX_COVER_BYTES {
+        return Err("封面图片过大".to_owned());
+    }
+
     let mime = detect_image_mime(&bytes).ok_or_else(|| "仅支持 JPG、PNG、WebP 格式".to_owned())?;
 
     let credentials = state.credentials().await;
@@ -233,20 +234,6 @@ mod tests {
         assert_eq!(normalize_announcement("  你好  ").unwrap(), "你好");
         assert!(normalize_announcement(&"好".repeat(MAX_ANNOUNCEMENT_CHARS)).is_ok());
         assert!(normalize_announcement(&"好".repeat(MAX_ANNOUNCEMENT_CHARS + 1)).is_err());
-    }
-
-    #[test]
-    fn decodes_plain_and_data_url_covers() {
-        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-        let encoded = base64::engine::general_purpose::STANDARD.encode(png);
-
-        assert_eq!(decode_cover(&encoded).unwrap(), png);
-        assert_eq!(
-            decode_cover(&format!("data:image/png;base64,{encoded}")).unwrap(),
-            png
-        );
-        assert!(decode_cover("not base64!!").is_err());
-        assert!(decode_cover("").is_err());
     }
 
     #[test]

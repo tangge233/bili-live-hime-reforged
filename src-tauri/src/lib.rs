@@ -236,6 +236,7 @@ fn setup_global_shortcuts(app: &tauri::App) {
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             // Create the config directory in Rust so the WebView does not need
