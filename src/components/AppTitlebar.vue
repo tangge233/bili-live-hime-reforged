@@ -16,6 +16,7 @@ function close() {
 </script>
 
 <template>
+  <!-- Keep pointerdown away from dialogs so titlebar drag/controls never dismiss an overlay. -->
   <header
     data-tauri-drag-region
     class="pointer-events-auto relative z-50 flex h-10 shrink-0 items-center gap-2 border-b border-default bg-elevated/60 px-2.5"

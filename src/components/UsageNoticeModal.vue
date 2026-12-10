@@ -26,7 +26,7 @@ function openExternal(url: string) {
     :open="open"
     :close="false"
     title="使用须知"
-    description="首次使用前请阅读以下内容"
+    description="继续使用前请阅读以下内容"
     :ui="{
       overlay:
         'fixed inset-x-0 bottom-0 top-10! z-40 bg-black/40 backdrop-blur-[2px] dark:bg-black/60',
@@ -64,7 +64,7 @@ function openExternal(url: string) {
     <template #footer>
       <UButton
         block
-        label="我已了解并继续"
+        label="我已了解，继续使用"
         icon="i-lucide-check"
         @click="emit('accept')" />
     </template>
