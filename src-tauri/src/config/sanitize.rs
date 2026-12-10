@@ -310,6 +310,7 @@ pub fn sanitize_public(value: Option<&Value>) -> AppConfig {
         relay_stream_key: sanitize_relay_key(get("relayStreamKey")),
         relay_auto_start_live: read_bool(get("relayAutoStartLive"), defaults.relay_auto_start_live),
         relay_auto_stop_live: read_bool(get("relayAutoStopLive"), defaults.relay_auto_stop_live),
+        live_protocol_agreed: read_bool(get("liveProtocolAgreed"), defaults.live_protocol_agreed),
     }
 }
 
@@ -399,6 +400,18 @@ pub fn has_legacy_secrets(public: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preserves_live_protocol_agreement() {
+        let config = AppConfig {
+            live_protocol_agreed: true,
+            ..AppConfig::default()
+        };
+        assert!(normalize(&config).live_protocol_agreed);
+
+        let config = AppConfig::default();
+        assert!(!normalize(&config).live_protocol_agreed);
+    }
 
     #[test]
     fn sanitizes_cookies() {

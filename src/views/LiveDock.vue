@@ -17,6 +17,7 @@ import AppRail from "@/components/AppRail.vue";
 import LiveControl from "@/components/LiveControl.vue";
 import DanmakuPanel from "@/components/DanmakuPanel.vue";
 import StatusBar from "@/components/StatusBar.vue";
+import LiveProtocolModal from "@/components/LiveProtocolModal.vue";
 import { useConfigStore } from "@/stores/config";
 import { useLiveStore } from "@/stores/live";
 import { useRelayStore } from "@/stores/relay";
@@ -55,6 +56,7 @@ const loadedPanels = reactive<Record<Panel, boolean>>({
   settings: false,
 });
 const streamSettingsLoaded = ref(false);
+const liveProtocolOpen = ref(false);
 
 function panelModel(panel: Panel) {
   return computed({
@@ -185,6 +187,19 @@ function toggleLive() {
     return;
   }
 
+  // First-time live start requires acknowledging the bilibili live service
+  // agreement before the stream can be opened.
+  if (!configStore.config.liveProtocolAgreed) {
+    liveProtocolOpen.value = true;
+    return;
+  }
+
+  void liveStore.startStream();
+}
+
+async function acceptLiveProtocol() {
+  liveProtocolOpen.value = false;
+  configStore.updateConfig({ liveProtocolAgreed: true });
   void liveStore.startStream();
 }
 
@@ -325,5 +340,10 @@ onUnmounted(() => {
         </div>
       </template>
     </UModal>
+
+    <LiveProtocolModal
+      :open="liveProtocolOpen"
+      @accept="acceptLiveProtocol"
+      @cancel="liveProtocolOpen = false" />
   </div>
 </template>

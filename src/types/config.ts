@@ -46,6 +46,7 @@ export interface AppConfig {
   relayStreamKey: string;
   relayAutoStartLive: boolean;
   relayAutoStopLive: boolean;
+  liveProtocolAgreed: boolean;
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -74,4 +75,5 @@ export const DEFAULT_CONFIG: AppConfig = {
   relayStreamKey: "hime",
   relayAutoStartLive: true,
   relayAutoStopLive: true,
+  liveProtocolAgreed: false,
 };

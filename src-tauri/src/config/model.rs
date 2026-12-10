@@ -32,6 +32,7 @@ pub struct AppConfig {
     pub relay_stream_key: String,
     pub relay_auto_start_live: bool,
     pub relay_auto_stop_live: bool,
+    pub live_protocol_agreed: bool,
 }
 
 impl Default for AppConfig {
@@ -62,6 +63,7 @@ impl Default for AppConfig {
             relay_stream_key: "hime".to_owned(),
             relay_auto_start_live: true,
             relay_auto_stop_live: true,
+            live_protocol_agreed: false,
         }
     }
 }
@@ -141,6 +143,7 @@ impl AppConfig {
             relay_stream_key: std::mem::take(&mut self.relay_stream_key),
             relay_auto_start_live: self.relay_auto_start_live,
             relay_auto_stop_live: self.relay_auto_stop_live,
+            live_protocol_agreed: self.live_protocol_agreed,
             title_history: std::mem::take(&mut self.title_history),
             area_history: std::mem::take(&mut self.area_history),
             ..Self::default()
@@ -190,6 +193,7 @@ pub struct ConfigPatch {
     pub relay_stream_key: Option<String>,
     pub relay_auto_start_live: Option<bool>,
     pub relay_auto_stop_live: Option<bool>,
+    pub live_protocol_agreed: Option<bool>,
 }
 
 impl ConfigPatch {
@@ -262,6 +266,9 @@ impl ConfigPatch {
         }
         if let Some(value) = self.relay_auto_stop_live {
             config.relay_auto_stop_live = value;
+        }
+        if let Some(value) = self.live_protocol_agreed {
+            config.live_protocol_agreed = value;
         }
     }
 }
