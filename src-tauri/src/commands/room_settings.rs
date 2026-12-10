@@ -1,5 +1,6 @@
 use serde::Serialize;
 use tauri::State;
+use tauri_plugin_dialog::DialogExt;
 
 use crate::bilibili::room;
 use crate::config::model::AppConfig;
@@ -168,14 +169,30 @@ pub async fn live_cover_get(state: State<'_, SharedState>) -> Result<CoverInfo, 
 
 #[tauri::command]
 pub async fn live_cover_update(
-    path: String,
     state: State<'_, SharedState>,
-) -> Result<CoverUpdateResult, String> {
+) -> Result<Option<CoverUpdateResult>, String> {
     let state = state.inner().clone();
     let config = state.config_snapshot().await;
     if config.room_id == 0 {
         return Err("请先登录".to_owned());
     }
+
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    state
+        .app
+        .dialog()
+        .file()
+        .add_filter("图片", &["jpg", "jpeg", "png", "webp"])
+        .pick_file(move |path| {
+            let _ = sender.send(path);
+        });
+
+    let Some(path) = receiver.await.map_err(|_| "封面选择已取消".to_owned())? else {
+        return Ok(None);
+    };
+    let path = path
+        .into_path()
+        .map_err(|_| "无法读取封面文件".to_owned())?;
 
     let metadata = tokio::fs::metadata(&path)
         .await
@@ -222,7 +239,7 @@ pub async fn live_cover_update(
         .map_err(|error| error.to_string())?;
     state.apply_session_cookies(&applied.session_cookies).await;
 
-    Ok(CoverUpdateResult { cover })
+    Ok(Some(CoverUpdateResult { cover }))
 }
 
 #[cfg(test)]

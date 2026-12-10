@@ -17,7 +17,6 @@
     "core:window:allow-set-focus",
     "core:window:allow-set-position",
     "core:window:allow-set-ignore-cursor-events",
-    "dialog:allow-open",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

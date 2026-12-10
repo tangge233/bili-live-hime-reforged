@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
 import { useToast } from "@nuxt/ui/composables";
 
 interface CoverInfo {
@@ -41,34 +40,22 @@ async function load() {
 async function pickFile() {
   if (uploading.value) return;
 
+  uploading.value = true;
   try {
-    const selection = await open({
-      multiple: false,
-      directory: false,
-      filters: [{ name: "图片", extensions: ["jpg", "jpeg", "png", "webp"] }],
-    });
-    const path = Array.isArray(selection) ? selection[0] : selection;
-    if (!path) return;
+    const result = await invoke<CoverUpdateResult | null>("live_cover_update");
+    if (!result) return;
 
-    uploading.value = true;
-    try {
-      const result = await invoke<CoverUpdateResult>("live_cover_update", {
-        path,
-      });
-      cover.value = result.cover;
-      toast.add({
-        title: "封面已提交审核",
-        description: "审核通过后会在直播间展示",
-        color: "success",
-        icon: "i-lucide-image-up",
-      });
-    } catch (error) {
-      showError("更新直播封面失败", error);
-    } finally {
-      uploading.value = false;
-    }
+    cover.value = result.cover;
+    toast.add({
+      title: "封面已提交审核",
+      description: "审核通过后会在直播间展示",
+      color: "success",
+      icon: "i-lucide-image-up",
+    });
   } catch (error) {
-    showError("选择封面失败", error);
+    showError("更新直播封面失败", error);
+  } finally {
+    uploading.value = false;
   }
 }
 
