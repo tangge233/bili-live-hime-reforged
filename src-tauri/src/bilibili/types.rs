@@ -142,7 +142,7 @@ pub struct StartLiveData {
     #[serde(default)]
     pub rtmp: Option<RtmpDto>,
     #[serde(default)]
-    pub protocols: Vec<ProtocolDto>,
+    pub protocols: Option<Vec<ProtocolDto>>,
 }
 
 #[derive(Debug, Deserialize, Default)]

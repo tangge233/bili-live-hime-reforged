@@ -63,7 +63,7 @@ fn build_streams(data: Option<StartLiveData>) -> Result<Vec<Stream>, String> {
 
     let mut rtmp_index = 1;
     let mut srt_index = 0;
-    for protocol in data.protocols {
+    for protocol in data.protocols.unwrap_or_default() {
         if protocol.addr.is_empty() || protocol.code.is_empty() {
             continue;
         }
