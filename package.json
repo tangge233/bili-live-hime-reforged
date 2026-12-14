@@ -19,8 +19,8 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@nuxt/ui": "^4.13.1",
-    "@tanstack/vue-virtual": "^3.13.58",
+    "@nuxt/ui": "^4.13.2",
+    "@tanstack/vue-virtual": "^3.13.60",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "pinia": "^4.1.0",
@@ -29,16 +29,16 @@
     "vue": "^3.5.47"
   },
   "devDependencies": {
-    "@iconify-json/lucide": "^1.2.164",
-    "@iconify-json/simple-icons": "^1.2.105",
-    "@tauri-apps/cli": "^2.13.0",
-    "@types/node": "^26.6.11",
+    "@iconify-json/lucide": "^1.2.166",
+    "@iconify-json/simple-icons": "^1.2.107",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.1",
-    "oxlint": "^1.96.0",
+    "oxlint": "^1.97.0",
     "prettier": "^3.10.2",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "typescript": "~5.9.3",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vue-tsc": "^3.4.1"
   }
 }
