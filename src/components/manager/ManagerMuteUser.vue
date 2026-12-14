@@ -14,7 +14,7 @@ interface SilentUser {
   name: string;
   ctime: string;
   face: string;
-  block_end_time: string;
+  blockEndTime: string;
 }
 
 interface SearchUser {
@@ -211,7 +211,7 @@ onMounted(() => {
                 </p>
                 <p class="flex items-center gap-1 text-[9px] text-muted">
                   <UIcon name="i-lucide-clock" class="size-2.5" />
-                  禁言至 {{ user.block_end_time }}
+                  禁言至 {{ user.blockEndTime }}
                 </p>
                 <p class="flex items-center gap-1 text-[9px] text-dimmed">
                   <UIcon name="i-lucide-user-x" class="size-2.5" />

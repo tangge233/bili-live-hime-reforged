@@ -1,9 +1,10 @@
 use serde::Serialize;
 use tauri::State;
 use tauri_plugin_dialog::DialogExt;
+use tokio::io::AsyncReadExt;
 
 use crate::bilibili::room;
-use crate::config::model::AppConfig;
+use crate::config::model::FrontendConfig;
 use crate::state::SharedState;
 
 const MAX_ANNOUNCEMENT_CHARS: usize = 60;
@@ -54,7 +55,7 @@ fn detect_image_mime(bytes: &[u8]) -> Option<&'static str> {
 pub async fn live_update_title(
     title: String,
     state: State<'_, SharedState>,
-) -> Result<AppConfig, String> {
+) -> Result<FrontendConfig, String> {
     if title.trim().is_empty() {
         return Err("标题不能为空".to_owned());
     }
@@ -66,19 +67,20 @@ pub async fn live_update_title(
         .map_err(|error| error.to_string())?;
     state.apply_session_cookies(&updated.session_cookies).await;
 
-    Ok(state
+    let config = state
         .set_config(move |config| {
             config.room_title.clone_from(&title);
             config.remember_title(&title);
         })
-        .await)
+        .await;
+    Ok(FrontendConfig::from(&config))
 }
 
 #[tauri::command]
 pub async fn live_update_area(
     area_id: String,
     state: State<'_, SharedState>,
-) -> Result<AppConfig, String> {
+) -> Result<FrontendConfig, String> {
     if area_id.is_empty() {
         return Err("分区不能为空".to_owned());
     }
@@ -97,7 +99,7 @@ pub async fn live_update_area(
         .map_err(|error| error.to_string())?;
     state.apply_session_cookies(&updated.session_cookies).await;
 
-    Ok(state
+    let config = state
         .set_config(move |config| {
             config.area_id.clone_from(&area_id);
             config.remember_area(&area_id);
@@ -105,7 +107,8 @@ pub async fn live_update_area(
                 config.category_id = parent_id;
             }
         })
-        .await)
+        .await;
+    Ok(FrontendConfig::from(&config))
 }
 
 #[tauri::command]
@@ -194,7 +197,11 @@ pub async fn live_cover_update(
         .into_path()
         .map_err(|_| "无法读取封面文件".to_owned())?;
 
-    let metadata = tokio::fs::metadata(&path)
+    let file = tokio::fs::File::open(&path)
+        .await
+        .map_err(|_| "无法读取封面文件".to_owned())?;
+    let metadata = file
+        .metadata()
         .await
         .map_err(|_| "无法读取封面文件".to_owned())?;
     if !metadata.is_file() {
@@ -207,7 +214,11 @@ pub async fn live_cover_update(
         return Err("封面图片过大".to_owned());
     }
 
-    let bytes = tokio::fs::read(&path)
+    // Read through a bounded reader so a file that grows after the metadata
+    // check cannot force an unbounded allocation.
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(MAX_COVER_BYTES + 1)
+        .read_to_end(&mut bytes)
         .await
         .map_err(|_| "无法读取封面文件".to_owned())?;
     if bytes.is_empty() {

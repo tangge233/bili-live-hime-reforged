@@ -1,5 +1,6 @@
 import { onUnmounted, ref, watch, type Ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { ContributionRankItem } from "@/types/rank";
 
 const REFRESH_INTERVAL = 5000;
@@ -19,7 +20,18 @@ export function useContributionRank(enabled: Ref<boolean>) {
     }
   };
 
+  async function isWindowVisible(): Promise<boolean> {
+    if (document.visibilityState === "hidden") return false;
+    try {
+      return await getCurrentWindow().isVisible();
+    } catch {
+      return true;
+    }
+  }
+
   async function refresh() {
+    if (!(await isWindowVisible())) return;
+
     const currentRequest = ++requestId;
     loading.value = true;
     error.value = null;
@@ -54,9 +66,17 @@ export function useContributionRank(enabled: Ref<boolean>) {
     { immediate: true },
   );
 
+  const handleVisibilityChange = () => {
+    if (enabled.value && document.visibilityState === "visible") {
+      void refresh();
+    }
+  };
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+
   onUnmounted(() => {
     requestId += 1;
     stopTimer();
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
   });
 
   return { items, loading, error, refresh };

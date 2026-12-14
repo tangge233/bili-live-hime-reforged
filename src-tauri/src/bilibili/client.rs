@@ -18,6 +18,7 @@ const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 const SESSION_COOKIE_NAMES: [&str; 2] = ["SESSDATA", "bili_jct"];
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_API_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 /// The shared Bilibili envelope. Keeping `data` as a borrowed raw slice avoids
 /// building a full JSON tree only to deserialize it again.
@@ -33,19 +34,38 @@ struct RawEnvelope<'a> {
 #[derive(Deserialize)]
 struct ErrorMessage {
     #[serde(default)]
+    code: Option<i64>,
+    #[serde(default)]
     message: Option<Value>,
 }
 
 #[derive(Debug, Clone)]
 pub struct ApiError {
     message: String,
+    auth_invalid: bool,
+}
+
+fn is_auth_error_code(code: i64) -> bool {
+    matches!(code, -101 | -111)
 }
 
 impl ApiError {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            auth_invalid: false,
         }
+    }
+
+    pub fn auth_invalid(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            auth_invalid: true,
+        }
+    }
+
+    pub fn is_auth_invalid(&self) -> bool {
+        self.auth_invalid
     }
 }
 
@@ -122,6 +142,21 @@ fn collect_session_cookies(headers: &HeaderMap) -> Vec<CookiePair> {
     }
 }
 
+async fn read_body_limited(mut response: reqwest::Response) -> Result<String, ApiError> {
+    let mut bytes = Vec::new();
+
+    while let Some(chunk) = response.chunk().await? {
+        if bytes.len().saturating_add(chunk.len()) > MAX_API_RESPONSE_BYTES {
+            return Err(ApiError::new(format!(
+                "API response body exceeds {MAX_API_RESPONSE_BYTES} bytes"
+            )));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+
+    String::from_utf8(bytes).map_err(|_| ApiError::new("API response body is not valid UTF-8"))
+}
+
 impl BiliClient {
     pub fn new() -> Result<Self, ApiError> {
         let http = Client::builder()
@@ -178,7 +213,7 @@ impl BiliClient {
             .unwrap_or_default()
             .to_ascii_lowercase();
         let session_cookies = collect_session_cookies(response.headers());
-        let body = response.text().await?;
+        let body = read_body_limited(response).await?;
 
         if !content_type.contains("json") {
             return Err(ApiError::new(format!(
@@ -187,8 +222,13 @@ impl BiliClient {
         }
 
         if !status.is_success() {
-            let message = serde_json::from_str::<ErrorMessage>(&body)
-                .ok()
+            let payload = serde_json::from_str::<ErrorMessage>(&body).ok();
+            let auth_invalid = status == reqwest::StatusCode::UNAUTHORIZED
+                || payload
+                    .as_ref()
+                    .and_then(|payload| payload.code)
+                    .is_some_and(is_auth_error_code);
+            let message = payload
                 .and_then(|payload| payload.message)
                 .and_then(|message| message.as_str().map(str::to_owned))
                 .unwrap_or_else(|| {
@@ -197,7 +237,12 @@ impl BiliClient {
                         .unwrap_or("Unknown Error")
                         .to_owned()
                 });
-            return Err(ApiError::new(format!("HTTP {status}: {message}")));
+            let text = format!("HTTP {status}: {message}");
+            return Err(if auth_invalid {
+                ApiError::auth_invalid(text)
+            } else {
+                ApiError::new(text)
+            });
         }
 
         Ok((body, session_cookies))
@@ -218,10 +263,12 @@ impl BiliClient {
                 .as_ref()
                 .and_then(Value::as_str)
                 .unwrap_or("Unknown Error");
-            return Err(ApiError::new(format!(
-                "API Request Error: {message} ({})",
-                envelope.code
-            )));
+            let text = format!("API Request Error: {message} ({})", envelope.code);
+            return Err(if is_auth_error_code(envelope.code) {
+                ApiError::auth_invalid(text)
+            } else {
+                ApiError::new(text)
+            });
         }
 
         let data = envelope
@@ -294,5 +341,14 @@ mod tests {
             error.message.as_ref().and_then(Value::as_str),
             Some("服务错误")
         );
+    }
+
+    #[test]
+    fn classifies_auth_error_codes() {
+        assert!(is_auth_error_code(-101));
+        assert!(is_auth_error_code(-111));
+        assert!(!is_auth_error_code(-400));
+        assert!(ApiError::auth_invalid("expired").is_auth_invalid());
+        assert!(!ApiError::new("network").is_auth_invalid());
     }
 }

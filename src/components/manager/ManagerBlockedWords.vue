@@ -4,8 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { useToast } from "@nuxt/ui/composables";
 
 interface KeywordList {
-  keyword_list: { keyword: string }[];
-  max_limit: number;
+  keywordList: { keyword: string }[];
+  maxLimit: number;
 }
 
 const toast = useToast();
@@ -28,11 +28,11 @@ function showError(error: unknown) {
 async function fetchKeywords() {
   state.value = "loading";
   try {
-    const { keyword_list, max_limit } = await invoke<KeywordList>(
+    const { keywordList, maxLimit: currentMax } = await invoke<KeywordList>(
       "manager_blocked_words",
     );
-    blockedWords.value = keyword_list.map((item) => item.keyword);
-    maxLimit.value = max_limit;
+    blockedWords.value = keywordList.map((item) => item.keyword);
+    maxLimit.value = currentMax;
     state.value = blockedWords.value.length > 0 ? "success" : "empty";
   } catch (error) {
     state.value = "error";

@@ -7,12 +7,33 @@ const emit = defineEmits<{
 }>();
 
 const status = ref("正在验证登录状态...");
-let started = false;
+const retryAvailable = ref(false);
+let validating = false;
 let cancelled = false;
 
+function parseBootstrapError(error: unknown): {
+  message: string;
+  authInvalid: boolean;
+} {
+  if (error && typeof error === "object") {
+    const payload = error as Record<string, unknown>;
+    return {
+      message:
+        typeof payload.message === "string" ? payload.message : String(error),
+      authInvalid: payload.authInvalid === true,
+    };
+  }
+  return {
+    message: error instanceof Error ? error.message : String(error),
+    authInvalid: false,
+  };
+}
+
 async function validateSession() {
-  if (started || cancelled) return;
-  started = true;
+  if (validating || cancelled) return;
+  validating = true;
+  retryAvailable.value = false;
+  status.value = "正在验证登录状态...";
 
   try {
     status.value = "正在同步账号与直播间...";
@@ -23,13 +44,27 @@ async function validateSession() {
     emit("validation-complete", true);
   } catch (error) {
     if (cancelled) return;
-    status.value =
-      "初始化错误：" + (error instanceof Error ? error.message : String(error));
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    if (!cancelled) {
-      emit("validation-complete", false);
+    const failure = parseBootstrapError(error);
+    status.value = "初始化错误：" + failure.message;
+    if (failure.authInvalid) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (!cancelled) {
+        emit("validation-complete", false);
+      }
+    } else {
+      retryAvailable.value = true;
     }
+  } finally {
+    validating = false;
   }
+}
+
+function retry() {
+  void validateSession();
+}
+
+function switchAccount() {
+  emit("validation-complete", false);
 }
 
 onMounted(() => {
@@ -58,9 +93,28 @@ onUnmounted(() => {
 
       <div class="flex items-center justify-center gap-2 text-xs text-muted">
         <UIcon
-          name="i-lucide-loader-circle"
-          class="size-4 animate-spin text-primary" />
+          :name="
+            retryAvailable
+              ? 'i-lucide-circle-alert'
+              : 'i-lucide-loader-circle'
+          "
+          class="size-4"
+          :class="retryAvailable ? 'text-error' : 'animate-spin text-primary'" />
         <span>{{ status }}</span>
+      </div>
+
+      <div v-if="retryAvailable" class="flex justify-center gap-2">
+        <UButton
+          size="xs"
+          icon="i-lucide-refresh-cw"
+          label="重试"
+          @click="retry" />
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          label="重新登录"
+          @click="switchAccount" />
       </div>
     </div>
   </div>

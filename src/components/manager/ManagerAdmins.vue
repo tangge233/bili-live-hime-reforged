@@ -49,6 +49,15 @@ const {
 function requestAppoint() {
   const value = adminInput.value.trim();
   if (!value) return;
+  if (!/^[1-9]\d*$/.test(value)) {
+    toast.add({
+      title: "UID 格式不正确",
+      description: "请输入纯数字 UID",
+      color: "warning",
+      icon: "i-lucide-clock",
+    });
+    return;
+  }
   pendingAdd.value = value;
   confirmOpen.value = true;
 }
@@ -104,7 +113,7 @@ onMounted(() => {
         <UInput
           v-model="adminInput"
           size="sm"
-          placeholder="输入 UID 或用户名"
+          placeholder="输入 UID"
           class="flex-1"
           @keydown.enter="requestAppoint" />
         <UButton

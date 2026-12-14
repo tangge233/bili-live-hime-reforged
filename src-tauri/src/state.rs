@@ -1,4 +1,4 @@
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -8,7 +8,7 @@ use tokio::task::JoinHandle;
 
 use crate::bilibili::client::BiliClient;
 use crate::bilibili::Credentials;
-use crate::config::model::AppConfig;
+use crate::config::model::{AppConfig, FrontendConfig};
 use crate::config::store::ConfigWriter;
 use crate::models::CookiePair;
 use crate::relay::RelaySignal;
@@ -54,6 +54,7 @@ pub struct AppState {
     pub app: AppHandle,
     pub client: BiliClient,
     pub config: Mutex<AppConfig>,
+    pub close_to_tray: AtomicBool,
     pub writer: ConfigWriter,
     pub connection: Mutex<ConnectionState>,
     pub live: Mutex<LiveRuntime>,
@@ -72,18 +73,20 @@ impl AppState {
         writer: ConfigWriter,
         relay_signals: tokio::sync::mpsc::UnboundedSender<RelaySignal>,
         config_events: mpsc::UnboundedSender<()>,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, crate::bilibili::client::ApiError> {
+        let close_to_tray = AtomicBool::new(config.close_to_tray);
+        Ok(Self {
             app,
-            client: BiliClient::new().expect("failed to build HTTP client"),
+            client: BiliClient::new()?,
             config: Mutex::new(config),
+            close_to_tray,
             writer,
             connection: Mutex::new(ConnectionState::default()),
             live: Mutex::new(LiveRuntime::default()),
             qr: Mutex::new(QrRuntime::default()),
             relay_signals,
             config_events,
-        }
+        })
     }
 
     pub async fn config_snapshot(&self) -> AppConfig {
@@ -109,6 +112,8 @@ impl AppState {
         let config = {
             let mut guard = self.config.lock().await;
             mutate(&mut guard);
+            self.close_to_tray
+                .store(guard.close_to_tray, Ordering::Relaxed);
             guard.clone()
         };
 
@@ -120,7 +125,9 @@ impl AppState {
     /// schedules a debounced write.
     pub async fn set_config(&self, mutate: impl FnOnce(&mut AppConfig)) -> AppConfig {
         let config = self.set_config_quiet(mutate).await;
-        let _ = self.app.emit("config-changed", &config);
+        let _ = self
+            .app
+            .emit("config-changed", FrontendConfig::from(&config));
         config
     }
 
@@ -135,11 +142,15 @@ impl AppState {
             if !mutate(&mut guard) {
                 return None;
             }
+            self.close_to_tray
+                .store(guard.close_to_tray, Ordering::Relaxed);
             guard.clone()
         };
 
         self.writer.schedule();
-        let _ = self.app.emit("config-changed", &config);
+        let _ = self
+            .app
+            .emit("config-changed", FrontendConfig::from(&config));
         Some(config)
     }
 
@@ -165,7 +176,9 @@ pub fn spawn_config_events(state: SharedState, mut receiver: mpsc::UnboundedRece
             while receiver.try_recv().is_ok() {}
 
             let config = state.config_snapshot().await;
-            let _ = state.app.emit("config-changed", &config);
+            let _ = state
+                .app
+                .emit("config-changed", FrontendConfig::from(&config));
         }
     });
 }

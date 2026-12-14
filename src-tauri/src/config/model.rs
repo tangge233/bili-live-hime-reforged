@@ -68,6 +68,74 @@ impl Default for AppConfig {
     }
 }
 
+/// Serialized view of the config sent to the WebView. Secrets stay in the
+/// Rust backend; the UI only gets a readiness flag for the danmaku token.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrontendConfig {
+    pub area_list: Vec<ParentArea>,
+    pub theme: String,
+    pub uid: u64,
+    pub avatar: Option<String>,
+    pub username: Option<String>,
+    pub room_id: u64,
+    pub room_title: String,
+    pub title_history: Vec<String>,
+    pub category_id: String,
+    pub area_id: String,
+    pub area_history: Vec<String>,
+    #[serde(rename = "img_url")]
+    pub img_url: String,
+    #[serde(rename = "sub_url")]
+    pub sub_url: String,
+    pub room_token_ready: bool,
+    pub is_open_live: bool,
+    pub streams: Vec<Stream>,
+    pub danmaku_sync_with_live: bool,
+    pub danmaku_auto_connect_on_start: bool,
+    pub close_to_tray: bool,
+    pub relay_enabled: bool,
+    pub relay_port: u16,
+    pub relay_stream_key: String,
+    pub relay_auto_start_live: bool,
+    pub relay_auto_stop_live: bool,
+    pub live_protocol_agreed: bool,
+}
+
+impl From<&AppConfig> for FrontendConfig {
+    fn from(config: &AppConfig) -> Self {
+        Self {
+            area_list: config.area_list.clone(),
+            theme: config.theme.clone(),
+            uid: config.uid,
+            avatar: config.avatar.clone(),
+            username: config.username.clone(),
+            room_id: config.room_id,
+            room_title: config.room_title.clone(),
+            title_history: config.title_history.clone(),
+            category_id: config.category_id.clone(),
+            area_id: config.area_id.clone(),
+            area_history: config.area_history.clone(),
+            img_url: config.img_url.clone(),
+            sub_url: config.sub_url.clone(),
+            room_token_ready: config.uid != 0
+                && config.room_id != 0
+                && !config.room_token.is_empty(),
+            is_open_live: config.is_open_live,
+            streams: config.streams.clone(),
+            danmaku_sync_with_live: config.danmaku_sync_with_live,
+            danmaku_auto_connect_on_start: config.danmaku_auto_connect_on_start,
+            close_to_tray: config.close_to_tray,
+            relay_enabled: config.relay_enabled,
+            relay_port: config.relay_port,
+            relay_stream_key: config.relay_stream_key.clone(),
+            relay_auto_start_live: config.relay_auto_start_live,
+            relay_auto_stop_live: config.relay_auto_stop_live,
+            live_protocol_agreed: config.live_protocol_agreed,
+        }
+    }
+}
+
 impl AppConfig {
     /// Upper bound for both title and area history lists.
     pub const MAX_HISTORY_ITEMS: usize = 12;
@@ -165,26 +233,15 @@ fn push_recent(list: &mut Vec<String>, value: &str) {
     list.truncate(AppConfig::MAX_HISTORY_ITEMS);
 }
 
+/// User-editable fields only. Credentials, stream keys, account identity and
+/// live state are owned by the backend and cannot be patched by the WebView.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ConfigPatch {
-    pub cookies: Option<Vec<CookiePair>>,
-    pub area_list: Option<Vec<ParentArea>>,
     pub theme: Option<String>,
-    pub uid: Option<u64>,
-    pub avatar: Option<String>,
-    pub username: Option<String>,
-    pub room_id: Option<u64>,
     pub room_title: Option<String>,
     pub category_id: Option<String>,
     pub area_id: Option<String>,
-    #[serde(rename = "img_url")]
-    pub img_url: Option<String>,
-    #[serde(rename = "sub_url")]
-    pub sub_url: Option<String>,
-    pub room_token: Option<String>,
-    pub is_open_live: Option<bool>,
-    pub streams: Option<Vec<Stream>>,
     pub danmaku_sync_with_live: Option<bool>,
     pub danmaku_auto_connect_on_start: Option<bool>,
     pub close_to_tray: Option<bool>,
@@ -198,26 +255,8 @@ pub struct ConfigPatch {
 
 impl ConfigPatch {
     pub fn apply(self, config: &mut AppConfig) {
-        if let Some(value) = self.cookies {
-            config.cookies = value;
-        }
-        if let Some(value) = self.area_list {
-            config.area_list = value;
-        }
         if let Some(value) = self.theme {
             config.theme = value;
-        }
-        if let Some(value) = self.uid {
-            config.uid = value;
-        }
-        if let Some(value) = self.avatar {
-            config.avatar = Some(value);
-        }
-        if let Some(value) = self.username {
-            config.username = Some(value);
-        }
-        if let Some(value) = self.room_id {
-            config.room_id = value;
         }
         if let Some(value) = self.room_title {
             config.room_title = value;
@@ -227,21 +266,6 @@ impl ConfigPatch {
         }
         if let Some(value) = self.area_id {
             config.area_id = value;
-        }
-        if let Some(value) = self.img_url {
-            config.img_url = value;
-        }
-        if let Some(value) = self.sub_url {
-            config.sub_url = value;
-        }
-        if let Some(value) = self.room_token {
-            config.room_token = value;
-        }
-        if let Some(value) = self.is_open_live {
-            config.is_open_live = value;
-        }
-        if let Some(value) = self.streams {
-            config.streams = value;
         }
         if let Some(value) = self.danmaku_sync_with_live {
             config.danmaku_sync_with_live = value;
@@ -356,21 +380,49 @@ mod tests {
     }
 
     #[test]
-    fn patch_updates_profile_fields() {
-        let mut config = AppConfig {
-            avatar: Some("old".to_owned()),
-            username: Some("old".to_owned()),
-            ..AppConfig::default()
-        };
+    fn patch_only_applies_editable_fields() {
+        let mut config = AppConfig::default();
         let patch: ConfigPatch = serde_json::from_value(serde_json::json!({
-            "avatar": "new-face",
-            "username": "new"
+            "theme": "dark",
+            "relayPort": 2000,
+            "cookies": [{"name": "SESSDATA", "value": "secret"}],
+            "roomToken": "token",
+            "streams": [{"type": "rtmp", "address": "rtmp://x", "key": "k"}],
+            "isOpenLive": true,
+            "uid": 99,
+            "roomId": 42
         }))
         .unwrap();
 
         patch.apply(&mut config);
 
-        assert_eq!(config.avatar, Some("new-face".to_owned()));
-        assert_eq!(config.username, Some("new".to_owned()));
+        assert_eq!(config.theme, "dark");
+        assert_eq!(config.relay_port, 2000);
+        assert!(config.cookies.is_empty());
+        assert!(config.room_token.is_empty());
+        assert!(config.streams.is_empty());
+        assert!(!config.is_open_live);
+        assert_eq!(config.uid, 0);
+        assert_eq!(config.room_id, 0);
+    }
+
+    #[test]
+    fn frontend_config_omits_secrets() {
+        let config = AppConfig {
+            cookies: vec![CookiePair {
+                name: "SESSDATA".to_owned(),
+                value: "secret".to_owned(),
+            }],
+            uid: 1,
+            room_id: 2,
+            room_token: "token".to_owned(),
+            ..AppConfig::default()
+        };
+
+        let value = serde_json::to_value(FrontendConfig::from(&config)).unwrap();
+
+        assert!(value.get("cookies").is_none());
+        assert!(value.get("roomToken").is_none());
+        assert_eq!(value["roomTokenReady"], true);
     }
 }

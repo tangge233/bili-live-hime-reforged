@@ -29,6 +29,8 @@ const MAX_FRAME_BYTES: u32 = 10_000_000;
 const MAX_SUB_PACKETS_PER_FRAME: usize = 4096;
 // Batch normalized messages to keep IPC traffic bounded in busy rooms.
 const DANMAKU_BATCH_INTERVAL: Duration = Duration::from_millis(32);
+const EVENT_CHANNEL_CAPACITY: usize = 4096;
+const MAX_DANMAKU_BATCH_EVENTS: usize = 512;
 
 #[derive(Debug, Clone)]
 struct ProtocolHeader {
@@ -230,7 +232,7 @@ fn split_sub_packets(buffer: &[u8]) -> Result<Vec<&[u8]>, &'static str> {
     Ok(packets)
 }
 
-fn spawn_event_batcher(app: AppHandle, mut receiver: mpsc::UnboundedReceiver<DanmakuEvent>) {
+fn spawn_event_batcher(app: AppHandle, mut receiver: mpsc::Receiver<DanmakuEvent>) {
     tauri::async_runtime::spawn(async move {
         let mut buffer = Vec::new();
         let mut ticker = interval(DANMAKU_BATCH_INTERVAL);
@@ -240,7 +242,13 @@ fn spawn_event_batcher(app: AppHandle, mut receiver: mpsc::UnboundedReceiver<Dan
             tokio::select! {
                 event = receiver.recv() => {
                     match event {
-                        Some(event) => buffer.push(event),
+                        Some(event) => {
+                            buffer.push(event);
+                            if buffer.len() >= MAX_DANMAKU_BATCH_EVENTS {
+                                let _ = app.emit("danmaku-events", &buffer);
+                                buffer.clear();
+                            }
+                        }
                         None => {
                             if !buffer.is_empty() {
                                 let _ = app.emit("danmaku-events", &buffer);
@@ -269,12 +277,12 @@ fn encode_message(message: Message) -> Result<Vec<u8>, std::io::Error> {
 
 pub struct SocketClient {
     app_handle: AppHandle,
-    event_sender: mpsc::UnboundedSender<DanmakuEvent>,
+    event_sender: mpsc::Sender<DanmakuEvent>,
 }
 
 impl SocketClient {
     pub fn new(value: AppHandle) -> SocketClient {
-        let (event_sender, event_receiver) = mpsc::unbounded_channel();
+        let (event_sender, event_receiver) = mpsc::channel(EVENT_CHANNEL_CAPACITY);
         spawn_event_batcher(value.clone(), event_receiver);
 
         SocketClient {
@@ -290,7 +298,9 @@ impl SocketClient {
                 // receives a normalized event instead of re-implementing the
                 // protocol on the UI thread.
                 if let Some(event) = crate::danmaku::parse(text) {
-                    let _ = self.event_sender.send(event);
+                    // Drop newest events when the UI cannot keep up instead
+                    // of letting memory grow without bound.
+                    let _ = self.event_sender.try_send(event);
                 }
             }
             Err(_) => eprintln!("Invalid message payload"),
@@ -398,15 +408,19 @@ impl SocketClient {
         Ok(())
     }
 
-    fn drain_frames(&self, codec: &mut ProtocolCodec, incoming: &mut BytesMut) {
+    fn drain_frames(
+        &self,
+        codec: &mut ProtocolCodec,
+        incoming: &mut BytesMut,
+    ) -> Result<(), std::io::Error> {
         loop {
             match codec.decode(incoming) {
                 Ok(Some(message)) => self.handle_incoming_message(message),
-                Ok(None) => return,
+                Ok(None) => return Ok(()),
                 Err(error) => {
                     self.emit_error(format!("Protocol error: {}", error));
                     incoming.clear();
-                    return;
+                    return Err(error);
                 }
             }
         }
@@ -439,7 +453,11 @@ impl SocketClient {
                         }
                     }
 
-                    self.drain_frames(&mut codec, &mut incoming);
+                    // A protocol error desynchronizes the stream; close and
+                    // let the caller reconnect with a clean session.
+                    if self.drain_frames(&mut codec, &mut incoming).is_err() {
+                        break;
+                    }
                 }
                 _ = heartbeat_interval.tick() => {
                     let heartbeat = Message::heartbeat(sequence);

@@ -1,8 +1,3 @@
-export interface AppCookie {
-  name: string;
-  value: string;
-}
-
 export interface ParentArea {
   id: string;
   name: string;
@@ -21,7 +16,6 @@ export interface Stream {
 }
 
 export interface AppConfig {
-  cookies: AppCookie[];
   areaList: ParentArea[];
   theme: "light" | "dark";
   uid: number;
@@ -35,7 +29,7 @@ export interface AppConfig {
   areaHistory: string[];
   img_url: string;
   sub_url: string;
-  roomToken: string;
+  roomTokenReady: boolean;
   isOpenLive: boolean;
   streams: Stream[];
   danmakuSyncWithLive: boolean;
@@ -50,7 +44,6 @@ export interface AppConfig {
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
-  cookies: [],
   areaList: [],
   theme: "light",
   uid: 0,
@@ -64,7 +57,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   areaHistory: [],
   img_url: "",
   sub_url: "",
-  roomToken: "",
+  roomTokenReady: false,
   isOpenLive: false,
   streams: [],
   danmakuSyncWithLive: true,
@@ -77,3 +70,22 @@ export const DEFAULT_CONFIG: AppConfig = {
   relayAutoStopLive: true,
   liveProtocolAgreed: false,
 };
+
+export type ConfigPatch = Partial<
+  Pick<
+    AppConfig,
+    | "theme"
+    | "roomTitle"
+    | "categoryId"
+    | "areaId"
+    | "danmakuSyncWithLive"
+    | "danmakuAutoConnectOnStart"
+    | "closeToTray"
+    | "relayEnabled"
+    | "relayPort"
+    | "relayStreamKey"
+    | "relayAutoStartLive"
+    | "relayAutoStopLive"
+    | "liveProtocolAgreed"
+  >
+>;

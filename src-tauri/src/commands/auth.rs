@@ -3,8 +3,9 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{Emitter, State};
 
+use crate::bilibili::client::ApiError;
 use crate::bilibili::{auth, room};
-use crate::config::model::AppConfig;
+use crate::config::model::{AppConfig, FrontendConfig};
 use crate::config::sanitize::parse_cookie_header;
 use crate::config::store;
 use crate::state::SharedState;
@@ -28,6 +29,29 @@ fn emit_qr_status(app: &tauri::AppHandle, status: &'static str) {
     let _ = app.emit("auth-qr-status", QrStatusEvent { status });
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BootstrapError {
+    pub message: String,
+    pub auth_invalid: bool,
+}
+
+impl BootstrapError {
+    fn api(error: ApiError) -> Self {
+        Self {
+            message: error.to_string(),
+            auth_invalid: error.is_auth_invalid(),
+        }
+    }
+
+    fn local(message: impl Into<String>, auth_invalid: bool) -> Self {
+        Self {
+            message: message.into(),
+            auth_invalid,
+        }
+    }
+}
+
 fn extract_wbi_key(url: &str) -> String {
     let file = url.rsplit('/').next().unwrap_or(url);
     file.split('.').next().unwrap_or(file).to_owned()
@@ -45,21 +69,21 @@ async fn clear_session(state: &SharedState) -> Result<AppConfig, String> {
     Ok(config)
 }
 
-async fn bootstrap_inner(state: &SharedState) -> Result<AppConfig, String> {
+async fn bootstrap_inner(state: &SharedState) -> Result<AppConfig, BootstrapError> {
     let config = state.config_snapshot().await;
     if !config.is_authenticated() {
-        return Err("未登录或登录信息不完整".to_owned());
+        return Err(BootstrapError::local("未登录或登录信息不完整", true));
     }
 
     let credentials = state.credentials().await;
     let user = auth::user_info(&state.client, &credentials)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(BootstrapError::api)?;
     state.apply_session_cookies(&user.session_cookies).await;
 
     let user = user.data;
     if user.mid == 0 {
-        return Err("登录状态已失效，请重新登录".to_owned());
+        return Err(BootstrapError::local("登录状态已失效，请重新登录", true));
     }
 
     let uid = user.mid;
@@ -85,18 +109,18 @@ async fn bootstrap_inner(state: &SharedState) -> Result<AppConfig, String> {
     let credentials = state.credentials().await;
     let room_id = room::room_id_by_uid(&state.client, &credentials, uid)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(BootstrapError::api)?;
     state.apply_session_cookies(&room_id.session_cookies).await;
 
     let room_id = room_id.data.room_id;
     if room_id == 0 {
-        return Err("未找到对应的直播间".to_owned());
+        return Err(BootstrapError::local("未找到对应的直播间", false));
     }
     state.set_config(|config| config.room_id = room_id).await;
 
     let info = room::room_info(&state.client, &credentials, room_id)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(BootstrapError::api)?;
     state.apply_session_cookies(&info.session_cookies).await;
 
     let info = info.data;
@@ -125,7 +149,7 @@ async fn bootstrap_inner(state: &SharedState) -> Result<AppConfig, String> {
 
     let areas = room::area_list(&state.client, &credentials)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(BootstrapError::api)?;
     state.apply_session_cookies(&areas.session_cookies).await;
     let areas = areas.data;
     state
@@ -134,7 +158,7 @@ async fn bootstrap_inner(state: &SharedState) -> Result<AppConfig, String> {
 
     let token = room::room_token(&state.client, &credentials, room_id)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(BootstrapError::api)?;
     state.apply_session_cookies(&token.session_cookies).await;
     let token = token.data.token;
     let config = state
@@ -160,16 +184,19 @@ async fn bootstrap_inner(state: &SharedState) -> Result<AppConfig, String> {
 }
 
 #[tauri::command]
-pub async fn bootstrap(state: State<'_, SharedState>) -> Result<AppConfig, String> {
+pub async fn bootstrap(state: State<'_, SharedState>) -> Result<FrontendConfig, BootstrapError> {
     let state = state.inner().clone();
 
     match bootstrap_inner(&state).await {
-        Ok(config) => Ok(config),
+        Ok(config) => Ok(FrontendConfig::from(&config)),
         Err(error) => {
-            // The previous loading screen cleared credentials on any failed
-            // validation. Keep that behaviour so a broken session cannot loop.
-            if let Err(clear_error) = clear_session(&state).await {
-                eprintln!("Failed to clear invalid session: {clear_error}");
+            // Only wipe stored credentials when Bilibili explicitly rejected
+            // the session. Transient network/service failures must keep them
+            // so the UI can retry without another login.
+            if error.auth_invalid {
+                if let Err(clear_error) = clear_session(&state).await {
+                    eprintln!("Failed to clear invalid session: {clear_error}");
+                }
             }
             Err(error)
         }
@@ -180,7 +207,7 @@ pub async fn bootstrap(state: State<'_, SharedState>) -> Result<AppConfig, Strin
 pub async fn auth_login_cookie(
     raw: String,
     state: State<'_, SharedState>,
-) -> Result<AppConfig, String> {
+) -> Result<FrontendConfig, String> {
     let cookies = parse_cookie_header(&raw);
     let has_session = cookies.iter().any(|cookie| cookie.name == "SESSDATA");
     let has_csrf = cookies.iter().any(|cookie| cookie.name == "bili_jct");
@@ -188,10 +215,11 @@ pub async fn auth_login_cookie(
         return Err("Cookie 无效。请检查并重试。".to_owned());
     }
 
-    Ok(state
+    let config = state
         .inner()
         .set_config(move |config| config.cookies = cookies)
-        .await)
+        .await;
+    Ok(FrontendConfig::from(&config))
 }
 
 #[tauri::command]
@@ -287,7 +315,7 @@ pub async fn auth_qr_cancel(state: State<'_, SharedState>) -> Result<(), String>
 pub async fn auth_logout(
     state: State<'_, SharedState>,
     relay_state: State<'_, crate::relay::RelayAppState>,
-) -> Result<AppConfig, String> {
+) -> Result<FrontendConfig, String> {
     let state = state.inner().clone();
 
     // Stopping the live stream is part of logging out: if it fails, keep the
@@ -297,5 +325,6 @@ pub async fn auth_logout(
     }
     crate::relay::stop(relay_state.inner()).await;
 
-    clear_session(&state).await
+    let config = clear_session(&state).await?;
+    Ok(FrontendConfig::from(&config))
 }

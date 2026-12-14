@@ -13,6 +13,6 @@ export interface ContributionRankItem {
   face: string;
   rank: number;
   score: number;
-  wealth_level: number;
-  medal_info: ContributionMedal | null;
+  wealthLevel: number;
+  medalInfo: ContributionMedal | null;
 }

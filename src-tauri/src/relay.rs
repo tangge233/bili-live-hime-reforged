@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{mpsc, Mutex};
 use tokio::time::{sleep, timeout};
 
@@ -389,7 +389,7 @@ async fn run_session(
         }
     };
 
-    let Some(mut stdin) = push.stdin.take() else {
+    let Some(stdin) = push.stdin.take() else {
         stop_ingest(&mut ingest).await;
         let _ = push.kill().await;
         emit_status(app, "error", "无法打开转发进程输入", session, true);
@@ -397,20 +397,13 @@ async fn run_session(
         return SessionEnd::Restart;
     };
 
-    if let Err(error) = stdin.write_all(&pending).await {
-        stop_ingest(&mut ingest).await;
-        let _ = push.kill().await;
-        emit_status(
-            app,
-            "error",
-            format!("写入转发进程失败: {error}"),
-            session,
-            true,
-        );
-        send_stream_signal(signals, RelayStreamKind::Ended, "error", session);
-        return SessionEnd::Restart;
-    }
-    pending.clear();
+    let (writer_tx, writer_rx) = mpsc::channel::<Vec<u8>>(8);
+    let writer = tokio::spawn(write_push_stdin(stdin, writer_rx));
+    let mut pending_write = if pending.is_empty() {
+        None
+    } else {
+        Some(std::mem::take(&mut pending))
+    };
 
     emit_status(app, "forwarding", "正在转发到哔哩哔哩", session, true);
 
@@ -425,18 +418,28 @@ async fn run_session(
                     _ => continue,
                 }
             }
-            read = stdout.read(&mut chunk) => {
+            permit = writer_tx.reserve(), if pending_write.is_some() => {
+                match permit {
+                    Ok(permit) => {
+                        if let Some(data) = pending_write.take() {
+                            permit.send(data);
+                        }
+                    }
+                    Err(_) => {
+                        emit_status(app, "error", "转发进程输入已关闭", session, true);
+                        send_stream_signal(signals, RelayStreamKind::Ended, "error", session);
+                        break SessionEnd::Restart;
+                    }
+                }
+            }
+            read = stdout.read(&mut chunk), if pending_write.is_none() => {
                 match read {
                     Ok(0) => {
                         send_stream_signal(signals, RelayStreamKind::Ended, "obs", session);
                         break SessionEnd::Restart;
                     }
                     Ok(size) => {
-                        if let Err(error) = stdin.write_all(&chunk[..size]).await {
-                            emit_status(app, "error", format!("写入转发进程失败: {error}"), session, true);
-                            send_stream_signal(signals, RelayStreamKind::Ended, "error", session);
-                            break SessionEnd::Restart;
-                        }
+                        pending_write = Some(chunk[..size].to_vec());
                     }
                     Err(error) => {
                         emit_status(app, "error", format!("读取 OBS 流失败: {error}"), session, true);
@@ -458,9 +461,12 @@ async fn run_session(
         }
     };
 
-    drop(stdin);
+    drop(pending_write);
+    drop(writer_tx);
     let _ = timeout(CHILD_STOP_TIMEOUT, push.wait()).await;
     let _ = push.kill().await;
+    writer.abort();
+    let _ = writer.await;
     stop_ingest(&mut ingest).await;
 
     match outcome {
@@ -563,6 +569,16 @@ async fn log_stderr(
         };
         eprintln!("[{label}] {line}");
     }
+}
+
+async fn write_push_stdin(
+    mut stdin: ChildStdin,
+    mut receiver: mpsc::Receiver<Vec<u8>>,
+) -> std::io::Result<()> {
+    while let Some(chunk) = receiver.recv().await {
+        stdin.write_all(&chunk).await?;
+    }
+    stdin.shutdown().await
 }
 
 async fn stop_ingest(ingest: &mut Child) {

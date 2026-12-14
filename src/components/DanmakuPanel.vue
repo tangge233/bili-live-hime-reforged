@@ -91,8 +91,7 @@ async function toggleConnection() {
     return;
   }
 
-  const config = configStore.config;
-  if (!config.uid || !config.roomId || !config.roomToken) {
+  if (!configStore.config.roomTokenReady) {
     toast.add({
       title: "弹幕凭证尚未就绪",
       description: "请稍候或重新登录后再试",
@@ -102,7 +101,7 @@ async function toggleConnection() {
     return;
   }
 
-  await wsStore.connect(config.uid, config.roomId, config.roomToken);
+  await wsStore.connect();
 }
 </script>
 

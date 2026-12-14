@@ -46,15 +46,7 @@ use crate::commands::room_settings::{
 use crate::state::SharedState;
 
 static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);
-
-fn should_minimize_to_tray(app: &tauri::AppHandle) -> bool {
-    storage::load_config(app)
-        .ok()
-        .flatten()
-        .and_then(|contents| serde_json::from_str::<serde_json::Value>(&contents).ok())
-        .and_then(|value| value.get("closeToTray")?.as_bool())
-        .unwrap_or(true)
-}
+static EXIT_CLEANUP_STARTED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(target_os = "linux")]
 fn tray_backend_available() -> bool {
@@ -242,13 +234,16 @@ pub fn run() {
             let (writer, receiver) = config::store::ConfigWriter::channel();
             let (relay_signals, relay_receiver) = tokio::sync::mpsc::unbounded_channel();
             let (config_events, config_event_receiver) = tokio::sync::mpsc::unbounded_channel();
-            let state: SharedState = Arc::new(state::AppState::new(
-                app.handle().clone(),
-                config,
-                writer,
-                relay_signals,
-                config_events,
-            ));
+            let state: SharedState = Arc::new(
+                state::AppState::new(
+                    app.handle().clone(),
+                    config,
+                    writer,
+                    relay_signals,
+                    config_events,
+                )
+                .map_err(std::io::Error::other)?,
+            );
             let relay_state: relay::RelayAppState =
                 Arc::new(Mutex::new(relay::RelayState::default()));
 
@@ -313,7 +308,9 @@ pub fn run() {
             event: WindowEvent::CloseRequested { api, .. },
             ..
         } if label == "main" => {
-            if TRAY_AVAILABLE.load(Ordering::Relaxed) && should_minimize_to_tray(_app_handle) {
+            let state = _app_handle.state::<SharedState>();
+            if TRAY_AVAILABLE.load(Ordering::Relaxed) && state.close_to_tray.load(Ordering::Relaxed)
+            {
                 api.prevent_close();
                 if let Some(window) = _app_handle.get_webview_window("main") {
                     let _ = window.hide();
@@ -322,17 +319,29 @@ pub fn run() {
                 _app_handle.exit(0);
             }
         }
-        RunEvent::ExitRequested { .. } => {
-            let state = _app_handle.state::<SharedState>();
-            let relay_state = _app_handle.state::<relay::RelayAppState>();
-            tauri::async_runtime::block_on(async {
-                relay::stop(relay_state.inner()).await;
-                commands::danmaku::stop_connection(state.inner()).await;
+        RunEvent::ExitRequested { api, .. } => {
+            if EXIT_CLEANUP_STARTED.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            api.prevent_exit();
+
+            let app = _app_handle.clone();
+            tauri::async_runtime::spawn(async move {
+                let state = app.state::<SharedState>().inner().clone();
+                let relay_state = app.state::<relay::RelayAppState>().inner().clone();
+                relay::stop(&relay_state).await;
+                commands::danmaku::stop_connection(&state).await;
 
                 let config = state.config_snapshot().await;
-                if let Err(error) = config::store::save(&state.app, &config) {
-                    eprintln!("Failed to flush config on exit: {error}");
+                let save_app = app.clone();
+                match tokio::task::spawn_blocking(move || config::store::save(&save_app, &config))
+                    .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => eprintln!("Failed to flush config on exit: {error}"),
+                    Err(error) => eprintln!("Failed to flush config on exit task: {error}"),
                 }
+                app.exit(0);
             });
         }
         _ => (),

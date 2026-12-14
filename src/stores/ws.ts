@@ -189,10 +189,10 @@ export const useWsStore = defineStore("ws", () => {
     onlineCount.value = 0;
   }
 
-  async function connect(uid: number, room: number, token: string) {
+  async function connect() {
     connecting.value = true;
     try {
-      await invoke("comment_connect", { uid, room, token });
+      await invoke("comment_connect");
     } catch (error) {
       const message = String(error);
       if (!message.includes("Already connected")) {

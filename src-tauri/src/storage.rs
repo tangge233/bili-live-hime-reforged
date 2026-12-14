@@ -258,10 +258,22 @@ pub fn clear_secrets(app: &AppHandle) -> Result<(), String> {
         Err(error) => Err(format!("failed to remove {}: {error}", path.display())),
     };
 
-    if let Err(error) = &keyring_result {
-        eprintln!("failed to clear OS keyring entry: {error}");
+    file_result?;
+
+    match keyring_result {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            eprintln!("failed to clear OS keyring entry: {error}");
+            // A headless Linux session may have no usable keyring at all; in
+            // that case there is no stored entry to delete and the fallback
+            // file has already been removed. Only report an error if the
+            // keyring is readable and still returns credentials.
+            match keyring_load() {
+                Ok(Some(_)) => Err(error),
+                _ => Ok(()),
+            }
+        }
     }
-    file_result
 }
 
 #[cfg(test)]

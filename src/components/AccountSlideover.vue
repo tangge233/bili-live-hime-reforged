@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import { useToast } from "@nuxt/ui/composables";
 import AppBottomSheet from "@/components/AppBottomSheet.vue";
 import { useConfigStore } from "@/stores/config";
@@ -14,7 +14,6 @@ const configStore = useConfigStore();
 const toast = useToast();
 
 const config = computed(() => configStore.config);
-const loggingOut = ref(false);
 
 async function copy(value: string, label: string) {
   try {
@@ -34,13 +33,8 @@ async function copy(value: string, label: string) {
   }
 }
 
-async function logout() {
-  loggingOut.value = true;
-  try {
-    emit("logout");
-  } finally {
-    loggingOut.value = false;
-  }
+function logout() {
+  emit("logout");
 }
 </script>
 
@@ -119,10 +113,10 @@ async function logout() {
             <span class="text-[11px] text-muted">弹幕凭据</span>
           </div>
           <UBadge
-            :color="config.roomToken ? 'success' : 'warning'"
+            :color="config.roomTokenReady ? 'success' : 'warning'"
             variant="soft"
             size="sm">
-            {{ config.roomToken ? "已就绪" : "未就绪" }}
+            {{ config.roomTokenReady ? "已就绪" : "未就绪" }}
           </UBadge>
         </div>
       </section>
@@ -136,7 +130,6 @@ async function logout() {
         size="sm"
         icon="i-lucide-log-out"
         label="退出登录"
-        :loading="loggingOut"
         @click="logout" />
     </template>
   </AppBottomSheet>

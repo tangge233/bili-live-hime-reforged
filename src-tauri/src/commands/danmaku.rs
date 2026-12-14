@@ -1,5 +1,5 @@
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::{Emitter, State};
 
@@ -8,7 +8,9 @@ use crate::connection::SocketClient;
 use crate::state::SharedState;
 
 const MAX_AUTH_TOKEN_BYTES: usize = 8 * 1024;
-const RECONNECT_DELAY: Duration = Duration::from_secs(5);
+const RECONNECT_INITIAL_DELAY: Duration = Duration::from_secs(5);
+const RECONNECT_MAX_DELAY: Duration = Duration::from_secs(60);
+const STABLE_CONNECTION_THRESHOLD: Duration = Duration::from_secs(10);
 
 pub async fn start_connection(
     state: &SharedState,
@@ -36,12 +38,15 @@ pub async fn start_connection(
     let app = state.app.clone();
     let connected = connection.connected.clone();
     let handle = tokio::spawn(async move {
+        let client = SocketClient::new(app.clone());
+        let mut reconnect_delay = RECONNECT_INITIAL_DELAY;
+
         loop {
             let _ = app.emit(
                 "connection-connecting",
                 serde_json::json!({ "status": "connecting" }),
             );
-            let client = SocketClient::new(app.clone());
+            let started = Instant::now();
             if let Err(error) = client
                 .connection(uid, room, token.clone(), connected.clone())
                 .await
@@ -50,7 +55,14 @@ pub async fn start_connection(
             }
 
             connected.store(false, Ordering::Relaxed);
-            tokio::time::sleep(RECONNECT_DELAY).await;
+            let stable = started.elapsed() >= STABLE_CONNECTION_THRESHOLD;
+            if stable {
+                reconnect_delay = RECONNECT_INITIAL_DELAY;
+            }
+            tokio::time::sleep(reconnect_delay).await;
+            if !stable {
+                reconnect_delay = (reconnect_delay * 2).min(RECONNECT_MAX_DELAY);
+            }
         }
     });
 
@@ -73,13 +85,14 @@ pub async fn stop_connection(state: &SharedState) {
 }
 
 #[tauri::command]
-pub async fn comment_connect(
-    uid: u64,
-    room: u32,
-    token: String,
-    state: State<'_, SharedState>,
-) -> Result<String, String> {
-    start_connection(state.inner(), uid, room, token).await?;
+pub async fn comment_connect(state: State<'_, SharedState>) -> Result<String, String> {
+    let state = state.inner().clone();
+    let config = state.config_snapshot().await;
+    if config.uid == 0 || config.room_id == 0 || config.room_token.is_empty() {
+        return Err("弹幕凭证尚未就绪".to_owned());
+    }
+    let room = u32::try_from(config.room_id).map_err(|_| "直播间 ID 无效".to_owned())?;
+    start_connection(&state, config.uid, room, config.room_token).await?;
     Ok("Connecting...".to_string())
 }
 

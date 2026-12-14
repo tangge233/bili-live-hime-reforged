@@ -30,6 +30,7 @@ export const useLiveStore = defineStore("live", () => {
   const stopConfirmOpen = ref(false);
   const qrOpen = ref(false);
   const qrUrl = ref("");
+  const liveProtocolOpen = ref(false);
 
   let listenersReady = false;
 
@@ -60,6 +61,12 @@ export const useLiveStore = defineStore("live", () => {
   async function startStream(): Promise<Stream | undefined> {
     if (!canStart.value || starting.value) return undefined;
 
+    // All entry points (buttons, tray, shortcuts, relay) funnel through here.
+    if (!configStore.config.liveProtocolAgreed) {
+      liveProtocolOpen.value = true;
+      return undefined;
+    }
+
     starting.value = true;
     try {
       const result = await invoke<LiveStartResult>("live_start");
@@ -86,6 +93,18 @@ export const useLiveStore = defineStore("live", () => {
     } finally {
       starting.value = false;
     }
+  }
+
+  async function acceptLiveProtocol() {
+    const saved = await configStore.updateConfig({ liveProtocolAgreed: true });
+    if (!saved) return;
+
+    liveProtocolOpen.value = false;
+    await startStream();
+  }
+
+  function cancelLiveProtocol() {
+    liveProtocolOpen.value = false;
   }
 
   function requestStopStream() {
@@ -187,9 +206,12 @@ export const useLiveStore = defineStore("live", () => {
     stopConfirmOpen,
     qrOpen,
     qrUrl,
+    liveProtocolOpen,
     canStart,
     activeStream,
     startStream,
+    acceptLiveProtocol,
+    cancelLiveProtocol,
     requestStopStream,
     stopStream,
     saveTitle,

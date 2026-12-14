@@ -56,7 +56,6 @@ const loadedPanels = reactive<Record<Panel, boolean>>({
   settings: false,
 });
 const streamSettingsLoaded = ref(false);
-const liveProtocolOpen = ref(false);
 
 function panelModel(panel: Panel) {
   return computed({
@@ -187,19 +186,7 @@ function toggleLive() {
     return;
   }
 
-  // First-time live start requires acknowledging the bilibili live service
-  // agreement before the stream can be opened.
-  if (!configStore.config.liveProtocolAgreed) {
-    liveProtocolOpen.value = true;
-    return;
-  }
-
-  void liveStore.startStream();
-}
-
-async function acceptLiveProtocol() {
-  liveProtocolOpen.value = false;
-  configStore.updateConfig({ liveProtocolAgreed: true });
+  // startStream() gates on the bilibili live service agreement.
   void liveStore.startStream();
 }
 
@@ -342,8 +329,8 @@ onUnmounted(() => {
     </UModal>
 
     <LiveProtocolModal
-      :open="liveProtocolOpen"
-      @accept="acceptLiveProtocol"
-      @cancel="liveProtocolOpen = false" />
+      :open="liveStore.liveProtocolOpen"
+      @accept="liveStore.acceptLiveProtocol"
+      @cancel="liveStore.cancelLiveProtocol" />
   </div>
 </template>

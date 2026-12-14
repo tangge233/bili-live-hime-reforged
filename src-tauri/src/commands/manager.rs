@@ -8,6 +8,13 @@ use crate::bilibili::types::{
 };
 use crate::state::SharedState;
 
+fn validate_uid(uid: &str) -> Result<(), String> {
+    if uid.is_empty() || !uid.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err("UID 必须为数字".to_owned());
+    }
+    Ok(())
+}
+
 async fn apply<T>(
     state: &SharedState,
     response: Result<ApiResponse<T>, ApiError>,
@@ -48,6 +55,7 @@ pub async fn manager_admins_list(state: State<'_, SharedState>) -> Result<AdminL
 
 #[tauri::command]
 pub async fn manager_admin_add(uid: String, state: State<'_, SharedState>) -> Result<(), String> {
+    validate_uid(&uid)?;
     let state = state.inner().clone();
     let credentials = state.credentials().await;
     apply(
@@ -63,6 +71,7 @@ pub async fn manager_admin_remove(
     uid: String,
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
+    validate_uid(&uid)?;
     let state = state.inner().clone();
     let credentials = state.credentials().await;
     apply(
@@ -111,6 +120,7 @@ pub async fn manager_silent_add(
     hour: String,
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
+    validate_uid(&uid)?;
     let state = state.inner().clone();
     let credentials = state.credentials().await;
     apply(
@@ -126,6 +136,7 @@ pub async fn manager_silent_remove(
     uid: String,
     state: State<'_, SharedState>,
 ) -> Result<(), String> {
+    validate_uid(&uid)?;
     let state = state.inner().clone();
     let credentials = state.credentials().await;
     apply(

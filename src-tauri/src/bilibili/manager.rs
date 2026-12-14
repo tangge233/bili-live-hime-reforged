@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use futures::future::join_all;
 use reqwest::Method;
 use serde_json::Value;
 
@@ -63,13 +62,9 @@ pub async fn admins_all(
     let mut items = first.data.data.unwrap_or_default();
     let max_room_anchors_number = first.data.max_room_anchors_number.max(0) as u64;
 
-    if total_pages > 1 {
-        let requests = (2..=total_pages)
-            .map(|page| admins_page(client, credentials, page))
-            .collect::<Vec<_>>();
-        for response in join_all(requests).await {
-            items.extend(response?.data.data.unwrap_or_default());
-        }
+    for page in 2..=total_pages {
+        let response = admins_page(client, credentials, page).await?;
+        items.extend(response.data.data.unwrap_or_default());
     }
 
     Ok(AdminList {
@@ -87,13 +82,9 @@ pub async fn silent_users_all(
     let total_pages = first.data.total_page.clamp(1, MAX_ADMIN_PAGES);
     let mut items = first.data.data.unwrap_or_default();
 
-    if total_pages > 1 {
-        let requests = (2..=total_pages)
-            .map(|page| silent_users(client, credentials, page))
-            .collect::<Vec<_>>();
-        for response in join_all(requests).await {
-            items.extend(response?.data.data.unwrap_or_default());
-        }
+    for page in 2..=total_pages {
+        let response = silent_users(client, credentials, page).await?;
+        items.extend(response.data.data.unwrap_or_default());
     }
 
     Ok(SilentUserList {

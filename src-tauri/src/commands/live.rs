@@ -6,7 +6,7 @@ use tokio::time::MissedTickBehavior;
 
 use crate::bilibili::room;
 use crate::bilibili::types::{StartLiveData, StartLiveResponse};
-use crate::config::model::AppConfig;
+use crate::config::model::{AppConfig, FrontendConfig};
 use crate::models::{sort_streams, Stream};
 use crate::state::SharedState;
 
@@ -33,7 +33,7 @@ pub struct LiveStatusEvent {
 pub struct LiveStartResult {
     pub status: &'static str,
     pub qr_url: Option<String>,
-    pub config: AppConfig,
+    pub config: FrontendConfig,
 }
 
 async fn emit_live_state(state: &SharedState) {
@@ -96,6 +96,9 @@ async fn start_live_inner(state: &SharedState) -> Result<LiveStartResult, String
     if config.is_open_live {
         return Err("直播已开始".to_owned());
     }
+    if !config.live_protocol_agreed {
+        return Err("请先阅读并同意哔哩哔哩直播服务协议".to_owned());
+    }
     if config.room_title.trim().is_empty()
         || config.category_id.is_empty()
         || config.area_id.is_empty()
@@ -140,7 +143,7 @@ async fn start_live_inner(state: &SharedState) -> Result<LiveStartResult, String
             return Ok(LiveStartResult {
                 status: "verificationRequired",
                 qr_url,
-                config,
+                config: FrontendConfig::from(&config),
             });
         }
         60043 => {
@@ -152,7 +155,7 @@ async fn start_live_inner(state: &SharedState) -> Result<LiveStartResult, String
             return Ok(LiveStartResult {
                 status: "faceAuthRequired",
                 qr_url: Some(qr_url),
-                config,
+                config: FrontendConfig::from(&config),
             });
         }
         code => {
@@ -195,7 +198,7 @@ async fn start_live_inner(state: &SharedState) -> Result<LiveStartResult, String
     Ok(LiveStartResult {
         status: "started",
         qr_url: None,
-        config,
+        config: FrontendConfig::from(&config),
     })
 }
 
@@ -274,8 +277,9 @@ pub async fn stop_live(state: &SharedState) -> Result<AppConfig, String> {
 }
 
 #[tauri::command]
-pub async fn live_stop(state: State<'_, SharedState>) -> Result<AppConfig, String> {
-    stop_live(state.inner()).await
+pub async fn live_stop(state: State<'_, SharedState>) -> Result<FrontendConfig, String> {
+    let config = stop_live(state.inner()).await?;
+    Ok(FrontendConfig::from(&config))
 }
 
 async fn poll_once(state: &SharedState) -> Result<(), String> {

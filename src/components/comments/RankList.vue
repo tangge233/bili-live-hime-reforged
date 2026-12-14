@@ -19,7 +19,7 @@ function intToHexColor(color: number) {
 }
 
 function medalStyle(user: ContributionRankItem) {
-  const medal = user.medal_info;
+  const medal = user.medalInfo;
   if (!medal) return undefined;
   return {
     background: `linear-gradient(90deg, ${intToHexColor(medal.medal_color_start)}, ${intToHexColor(medal.medal_color_end)})`,
@@ -91,15 +91,15 @@ function medalStyle(user: ContributionRankItem) {
           <div class="truncate text-[11px] font-medium">{{ user.name }}</div>
           <div v-if="!dense" class="flex items-center gap-1">
             <span
-              v-if="user.wealth_level > 0"
+              v-if="user.wealthLevel > 0"
               class="rounded bg-muted px-1 text-[8px] text-muted">
-              荣耀 {{ user.wealth_level }}
+              荣耀 {{ user.wealthLevel }}
             </span>
             <span
-              v-if="user.medal_info"
+              v-if="user.medalInfo"
               class="rounded border px-1 text-[8px] text-white"
               :style="medalStyle(user)">
-              {{ user.medal_info.medal_name }} {{ user.medal_info.level }}
+              {{ user.medalInfo.medal_name }} {{ user.medalInfo.level }}
             </span>
           </div>
         </div>
